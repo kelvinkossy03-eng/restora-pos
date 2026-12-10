@@ -134,6 +134,24 @@ async function postHandler(request: NextRequest, path: string[]) {
     await audit(auth,"order_created","order",result.id,{itemCount:items.length});
     return json({ ok:true,order:result },201);
   }
+  if (path[0] === "orders" && path[1] && path[2] === "items") {
+    if (!allowed(auth, ["owner","manager","waiter"])) return fail("Not allowed.",403);
+    const items = Array.isArray(data.items) ? data.items : [];
+    if (!items.length) return fail("Add at least one menu item.");
+    const result = await transaction(async (client) => {
+      const order = await client.query("SELECT id FROM restora_orders WHERE id=$1 AND restaurant_id=$2 AND closed_at IS NULL FOR UPDATE", [path[1],auth.restaurantId]);
+      if (!order.rowCount) throw new Error("This order is already closed or does not exist.");
+      for (const item of items) {
+        const product = await client.query("SELECT id,name,price,available FROM restora_products WHERE id=$1 AND restaurant_id=$2 FOR SHARE", [item.productId,auth.restaurantId]);
+        if (!product.rowCount || !product.rows[0].available) throw new Error("One of the selected menu items is no longer available.");
+        await client.query("INSERT INTO restora_order_items (order_id,product_id,name,price,qty,note,plate,status) VALUES ($1,$2,$3,$4,$5,$6,$7,'pending')", [path[1],product.rows[0].id,product.rows[0].name,product.rows[0].price,Math.max(1,Number(item.qty)||1),String(item.note||""),Math.max(1,Number(item.plate)||1)]);
+      }
+      await client.query("UPDATE restora_orders SET note=CASE WHEN $2='' THEN note ELSE $2 END,updated_at=now() WHERE id=$1", [path[1],String(data.note||"")]);
+      return {id:path[1]};
+    });
+    await audit(auth,"order_items_added","order",result.id,{itemCount:items.length});
+    return json({ok:true,order:result},201);
+  }
   if (endpoint === "payments") {
     if (!allowed(auth, ["owner","manager","cashier"])) return fail("Not allowed.",403);
     const itemIds = Array.isArray(data.itemIds) ? data.itemIds : [];
