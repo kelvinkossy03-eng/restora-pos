@@ -129,3 +129,215 @@ input:focus,select:focus,textarea:focus{outline:2px solid #6aa9ff55!important;bo
  .team-member .staff-toggle{flex:none}
  .team-hint{font-size:10px}
 }
+
+
+/* RESTORA 2026 UI system — clean graphite + cobalt, no green palette */
+:root{
+  color-scheme:dark;
+  --bg:#080b12;--panel:#111725;--panel-2:#171f2e;--ink:#f4f7fc;--muted:#98a5b8;
+  --line:#273247;--green:#78aaff;--green-2:#477fd0;--blue:#78aaff;--amber:#f0bd72;--red:#f17f88;
+  --accent:#78aaff;--accent-strong:#4e8fe8;--surface:#111725;--surface-raised:#171f2e;
+  font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+html,body{background:var(--bg);color:var(--ink)}
+body{letter-spacing:-.012em}
+button,input,select,textarea{font-family:inherit}
+button{ -webkit-tap-highlight-color:transparent}
+.app-shell{background:radial-gradient(ellipse at 78% -15%,#172844 0,transparent 38%),var(--bg)}
+.sidebar{width:256px;padding:25px 16px 16px;background:rgba(9,13,21,.96);border-right:1px solid #202b3d;backdrop-filter:blur(20px)}
+.nav-brand{margin:0 0 42px;padding:0 9px;font-size:15px;letter-spacing:.055em}
+.brand-mark{width:40px;height:40px;border-radius:13px;background:linear-gradient(145deg,#315d96,#172944);border:1px solid #42699f;box-shadow:0 7px 22px #102b50a0}
+.brand-mark span{font-size:21px;color:#fff}
+.brand-mark i{background:#a9ceff}
+.nav-label{font-size:9px;letter-spacing:.2em;color:#687891;margin-bottom:13px}
+.side-link{height:46px;margin-bottom:5px;border-radius:11px;padding:0 12px;color:#9ba9bd;font-size:12px;font-weight:650}
+.side-link:hover{background:#151f30;color:#f4f7fc}
+.side-link.active{background:linear-gradient(100deg,#1b3150,#17263d);color:#a9ceff;box-shadow:inset 3px 0 #78aaff}
+.nav-bottom{padding-top:16px}
+.connection{border-color:#202b3c;color:#8d9bb0;font-size:10px}
+.connection i,.live-pill i{background:#78aaff;box-shadow:0 0 12px #78aaff80}
+.user-chip{background:#111a28;border:1px solid #29364b;border-radius:14px;padding:10px}
+.avatar{background:#263f62;color:#d8e9ff;border-radius:10px}
+.user-chip b{font-size:11px}
+.main-area{margin-left:256px;padding:0 38px 34px}
+.topbar{height:72px;border-color:#202b3d}
+.breadcrumb{font-size:11px;color:#77869d}
+.breadcrumb b{color:#e5ecf7}
+.live-pill{height:29px;background:#101c2c;border:1px solid #2b4262;color:#b5d2fa;font-size:10px}
+.icon-btn{width:36px;height:36px;border-radius:11px;background:#111a28;border:1px solid #2b374b;color:#b5c2d5}
+.profile-btn{font-size:11px;color:#dce5f2}
+.page{max-width:1440px;padding:34px 0 24px}
+.page-heading{margin-bottom:28px;align-items:center}
+.eyebrow{font-size:9px;letter-spacing:.2em;color:#8ebaff}
+.page-heading h1{font-size:clamp(29px,3vw,38px);font-weight:760;letter-spacing:-.055em;line-height:1.06;margin:9px 0 8px}
+.page-heading p{font-size:12px;color:#94a2b6;line-height:1.55}
+.btn{height:42px;border-radius:11px;padding:0 16px;font-size:11px;font-weight:750;letter-spacing:-.01em}
+.btn.primary{background:linear-gradient(135deg,#91c0ff,#5c98ed);color:#071222;box-shadow:0 8px 24px #4d8fe833}
+.btn.primary:hover{background:linear-gradient(135deg,#b1d2ff,#78adf5);transform:translateY(-1px)}
+.btn.soft{background:#17263b;border:1px solid #304968;color:#b9d6ff}
+.btn.ghost{background:#121b29;border:1px solid #2b374b;color:#c3cede}
+.btn.danger{background:#3b202b;color:#ffb7bd;border:1px solid #61313e}
+.mini-stats{gap:14px;margin-bottom:32px}
+.mini-stats>div{position:relative;overflow:hidden;min-height:116px;padding:18px 19px;border:1px solid #27344a;border-radius:17px;background:linear-gradient(145deg,#151e2d,#101725);box-shadow:0 12px 32px #0003}
+.mini-stats>div:after{content:"";position:absolute;right:-22px;top:-34px;width:105px;height:105px;border-radius:50%;background:#5a91e90b}
+.mini-stats span{font-size:10px;color:#9eacc0}
+.mini-stats b{font-size:27px;font-weight:760;letter-spacing:-.055em;margin:9px 0 6px}
+.mini-stats small{font-size:9px;color:#91baff}
+.section-head{margin-bottom:15px}
+.section-head h2{font-size:16px;letter-spacing:-.035em}
+.section-head p{font-size:10px;color:#8e9cb0}
+.subtle-count{font-size:10px;color:#8d9bb0}
+.table-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.table-card,.table-add{min-height:126px;border-radius:16px;padding:15px;background:linear-gradient(145deg,#151e2d,#101725);border:1px solid #29364b;gap:10px;box-shadow:0 8px 24px #0002}
+.table-card:hover,.table-add:hover{border-color:#628dc8;transform:translateY(-2px);box-shadow:0 13px 28px #0004}
+.table-top{color:#9eacc0}
+.table-card>b{font-size:16px;letter-spacing:-.035em}
+.table-card small{font-size:10px;color:#93a1b5}
+.table-state,.status-tag{font-size:8px;letter-spacing:.07em;border-radius:7px;padding:5px 8px;background:#273247;color:#bdc9da}
+.table-state.pending,.status-tag.pending{background:#3a3021;color:#f1ca83}
+.table-state.cooking,.status-tag.cooking{background:#3c2630;color:#f4a6ad}
+.table-state.ready,.status-tag.ready{background:#1d3452;color:#a9ceff}
+.table-state.served,.status-tag.served{background:#243044;color:#c1d1e8}
+.table-progress{background:#273247}
+.table-progress i{background:#78aaff}
+.table-add{border-style:dashed;background:#0e1521;color:#a9ceff}
+.ticket-list{gap:9px}
+.ticket-row{min-height:70px;padding:12px 15px;border-radius:14px;background:#111a28;border:1px solid #273449}
+.ticket-row:hover{border-color:#5278aa;background:#141f30}
+.ticket-icon{background:#1b2d47;border:1px solid #314d73;color:#a8ccff;border-radius:12px}
+.ticket-name b{font-size:11px}
+.ticket-name small{font-size:9px;color:#8e9db2}
+.ticket-row>b{font-size:11px}
+.text-btn{color:#9fc5ff;font-size:10px}
+.empty-state{border:1px dashed #34435a;border-radius:16px;color:#8ea0ba}
+.empty-state b{color:#e4ebf5}
+.empty-state span{color:#91a0b5}
+.queue-count{background:#14233a;border-color:#304b70;border-radius:13px}
+.queue-count b{color:#a9ceff}
+.queue-count span{color:#9eacc0}
+.kanban{gap:14px}
+.kanban-column{background:#0e1521;border:1px solid #273449;border-radius:16px;padding:13px}
+.column-head{border-color:#273449}
+.column-head b{font-size:11px}
+.column-head em{background:#202c40;color:#c1cde0}
+.pending-dot{background:#e9bd71}.cooking-dot{background:#e88991}.ready-dot{background:#79b2ff}
+.kitchen-card{background:#151e2d;border:1px solid #2c3a50;border-radius:14px;padding:14px}
+.kitchen-card-top b{font-size:12px}
+.kitchen-card-top small{color:#96a4b8}
+.ticket-number{background:#3b3020;color:#f0ca85}
+.ticket-number.warm{background:#3b2630;color:#f1a6ae}
+.ticket-number.green{background:#1d3452;color:#a9ceff}
+.kitchen-note{background:#30291e;color:#e8cc92}
+.kitchen-item{border-color:#2a374b}
+.quantity{color:#a9ceff}
+.kitchen-item b{font-size:11px}
+.kitchen-item small{color:#96a4b8}
+.bill-grid{gap:14px}
+.bill-card,.manage-card{background:linear-gradient(145deg,#151e2d,#101725);border:1px solid #29364b;border-radius:17px;box-shadow:0 10px 30px #0002}
+.bill-card{padding:17px}
+.bill-card h3{font-size:15px;letter-spacing:-.03em}
+.bill-card p,.manage-card>p{color:#96a4b8}
+.bill-total{font-size:27px;letter-spacing:-.055em}
+.manage-grid{gap:15px}
+.manage-card{padding:19px}
+.manage-icon{background:#1c2e49;color:#a8ccff;border-radius:12px}
+.manage-card h3{font-size:14px;letter-spacing:-.025em}
+.manage-lines{border-color:#2a374b}
+.manage-lines>div{color:#a0aec1}
+.manage-lines b{color:#e3eaf5}
+.app-footer{border-color:#202b3d;color:#6f7e94}
+.modal-backdrop{background:#030711c9;backdrop-filter:blur(12px)}
+.modal{background:#121a28;border:1px solid #34435a;border-radius:20px;box-shadow:0 28px 100px #000a}
+.modal-head h2{font-size:19px;letter-spacing:-.04em}
+.modal-head p{color:#96a4b8}
+.modal input:not([type=checkbox]),.modal select,.auth-card input,.form-grid input,.form-grid select{background:#0b1220!important;border:1px solid #2d3a50!important;border-radius:11px;color:#f1f5fb!important}
+.modal input:focus,.modal select:focus,.auth-card input:focus{border-color:#78aaff!important;box-shadow:0 0 0 3px #78aaff20!important}
+.order-search{background:#0d1522;border-color:#2b3a51}
+.order-search input{background:transparent!important;border:0!important}
+.category-pills button{background:#151f2e;border-color:#2e3d54;color:#aab7ca;border-radius:9px}
+.category-pills button.active{background:#203a5c;border-color:#4e79b0;color:#c6ddff}
+.product-grid{gap:10px}
+.menu-product{background:#172235;border:1px solid #30435f;border-radius:13px;min-height:100px}
+.menu-product:hover{border-color:#6d9bd8;background:#1b2b43}
+.menu-product>span,.menu-product em{color:#a9ceff}
+.menu-product small{color:#a2b0c2}
+.cart-panel{border-color:#2a374b}
+.cart-item{border-color:#29364a}
+.qty-control button{background:#1a2c45;border-color:#3b587e;color:#b5d4ff}
+.cart-total{border-color:#2b394e}
+.payment-items{border-color:#2c3b52}
+.pay-item{border-color:#29364a}
+.payment-summary{background:#17243a;border-color:#304664}
+.payment-summary b{color:#f0f5fc}
+.payment-summary .balance-ok{color:#9cc6ff}
+.form-grid label,.auth-card label{color:#b0bdd0}
+.receipt-actions{gap:10px}
+.alert-bar{background:#3a202a;border-color:#653542;color:#ffc0c5}
+.toast{background:#182b45;border-color:#42638e;color:#d6e8ff}
+.team-role-summary>div{background:#172235;border-color:#30415a}
+.team-role-summary b{color:#a9ceff}
+.team-role-summary span{color:#a4b2c6}
+.team-member{background:#111a28;border-color:#2b394e}
+.team-avatar{background:#253d5d;color:#d1e4ff}
+.team-member select{background:#0c1421!important;border-color:#34435a!important}
+.staff-toggle{background:#1c2d46;border-color:#3a557a;color:#c0dcff}
+.staff-toggle.disabled{background:#3a202a;border-color:#62343e;color:#ffb8bf}
+.owner-chip{background:#213957;color:#c2ddff}
+.team-hint{background:#17263c;border-color:#344f73;color:#c0d4f0}
+.auth-shell{background:radial-gradient(ellipse at 50% 0,#1b3152 0,transparent 50%),#080b12}
+.auth-card{background:#111a28;border:1px solid #2e3c52;border-radius:22px;box-shadow:0 24px 80px #0007}
+.auth-brand{color:#f1f5fc}
+.auth-brand b{color:#9fc5ff}
+.auth-icon{background:#1d3150;color:#a9ceff}
+.auth-card h1{letter-spacing:-.05em}
+.auth-card .muted,.fine-print{color:#98a6b9}
+.choice-row button{background:#172235;border-color:#31435e;color:#aab8cc}
+.choice-row button.selected{background:#233d60;border-color:#6796d2;color:#d0e4ff}
+.setup-steps>div{background:#172235;border-color:#2e4059}
+.setup-steps span{color:#a9ceff}
+.mobile-nav{background:rgba(13,20,32,.96);border:1px solid #35435a;box-shadow:0 16px 45px #0009}
+.mobile-nav button{color:#93a2b8}
+.mobile-nav button.active{background:#203755;color:#c0dcff}
+.mobile-nav button.active:before{background:#91beff}
+.mobile-nav i{background:#e5b56d;color:#1a140b}
+@media(max-width:760px){
+ .sidebar{display:none}
+ .main-area{margin-left:0;padding:0 15px calc(110px + env(safe-area-inset-bottom))}
+ .topbar{height:62px;padding:0 15px;margin:0 -15px;border-color:#202b3d}
+ .mobile-brand{display:flex;align-items:center;gap:9px;font-size:12px;letter-spacing:.03em}
+ .mobile-brand .brand-mark{width:31px;height:31px;border-radius:10px}
+ .mobile-brand .brand-mark span{font-size:17px}
+ .breadcrumb{display:none}
+ .top-actions{gap:8px}
+ .live-pill{font-size:0;width:28px;height:28px;padding:0;justify-content:center}
+ .live-pill i{width:7px;height:7px}
+ .profile-btn span,.profile-btn>svg{display:none}
+ .profile-btn .avatar{width:30px;height:30px}
+ .page{padding:23px 0 20px}
+ .page-heading{align-items:flex-start;margin-bottom:21px}
+ .page-heading h1{font-size:30px}
+ .page-heading p{font-size:11px;max-width:32ch}
+ .page-heading>.btn{height:39px;padding:0 11px;font-size:10px}
+ .mini-stats{gap:9px;margin-bottom:27px}
+ .mini-stats>div{min-height:100px;padding:13px;border-radius:15px}
+ .mini-stats b{font-size:23px}
+ .table-grid{gap:9px}
+ .table-card,.table-add{min-height:112px;border-radius:14px;padding:12px}
+ .kanban{gap:10px}
+ .kanban-column{flex:0 0 min(86vw,340px)}
+ .manage-card,.bill-card{border-radius:16px}
+ .modal{background:#121a28;border-radius:23px 23px 0 0;padding:18px 15px calc(18px + env(safe-area-inset-bottom))}
+ .modal-head{background:#121a28}
+ .product-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .menu-product{min-height:98px}
+ .mobile-nav{left:10px;right:10px;bottom:calc(8px + env(safe-area-inset-bottom));height:67px;border-radius:19px}
+ .mobile-nav button{font-size:9px}
+ .toast{bottom:calc(88px + env(safe-area-inset-bottom))}
+ .team-member{gap:8px}
+}
+@media(max-width:390px){
+ .main-area{padding-left:11px;padding-right:11px}
+ .topbar{margin:0 -11px;padding:0 11px}
+ .page-heading h1{font-size:27px}
+ .mini-stats b{font-size:20px}
+}
