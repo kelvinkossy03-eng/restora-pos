@@ -111,7 +111,7 @@ async function postHandler(request: NextRequest, path: string[]) {
     const user = result.rows[0];
     const hash = method === "pin" ? user?.pin_hash : user?.password_hash;
     if (!user || !hash || !(await compareSecret(value, hash))) return fail("The username or sign-in code is incorrect.", 401);
-    const token = await issueSession(user);
+    const token = await issueSession(user as { id: string; restaurant_id: string; role: string; name: string });
     await query("INSERT INTO restora_audit_events (restaurant_id,user_id,action,entity) VALUES ($1,$2,'login','session')", [user.restaurant_id,user.id]);
     return json({ ok: true, user: { id:user.id,name:user.name,role:user.role } }, 200, { "Set-Cookie": sessionCookie(token) });
   }
