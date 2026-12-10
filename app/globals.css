@@ -394,3 +394,49 @@ input,select,textarea{font-size:16px!important}
  .page,.modal,.modal-backdrop,.toast{animation:none!important}
  button,.btn,.icon-btn,.mobile-nav button{transition:none!important}
 }
+
+
+/* Corrective pass: phone layout must be designed for the phone, not shrunk desktop */
+@media(max-width:760px){
+  .main-area{padding-left:16px;padding-right:16px;padding-bottom:calc(190px + env(safe-area-inset-bottom))}
+  .page{width:100%;max-width:none;min-height:0;padding:22px 0 30px}
+  .page-heading{display:flex;align-items:flex-start;gap:12px;margin-bottom:22px}
+  .page-heading>div{min-width:0;flex:1}
+  .page-heading h1{font-size:clamp(27px,7vw,33px);line-height:1.02;margin:8px 0}
+  .page-heading p{font-size:12px;line-height:1.45;max-width:27ch}
+  .page-heading>.btn{flex:none;min-height:44px;height:auto;padding:0 12px;white-space:normal;font-size:10px;gap:5px;border-radius:14px}
+  .mini-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0 0 29px}
+  .mini-stats>div{min-width:0;min-height:104px;padding:12px 10px;border-radius:15px}
+  .mini-stats span{font-size:9px;line-height:1.2;min-height:23px}
+  .mini-stats b{font-size:clamp(17px,5vw,23px);letter-spacing:-.055em;margin:8px 0 7px;white-space:nowrap}
+  .mini-stats small{display:flex;align-items:center;gap:4px;font-size:8px;line-height:1.2;white-space:normal}
+  .mini-stats small svg{width:12px;height:12px;flex:none}
+  .section-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 13px}
+  .section-head h2{font-size:17px;letter-spacing:-.04em}
+  .section-head p{font-size:10px;line-height:1.4;margin-top:4px}
+  .subtle-count{font-size:10px;white-space:nowrap}
+  .table-grid{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px!important}
+  .table-card,.table-add{width:100%;min-width:0;min-height:116px;padding:13px;border-radius:16px;justify-content:space-between}
+  .table-card>b{font-size:17px;letter-spacing:-.04em}
+  .table-card small{font-size:10px}
+  .table-top{display:flex;align-items:center;justify-content:space-between;gap:5px}
+  .table-state{font-size:8px;padding:5px 7px}
+  .table-add{display:flex;align-items:center;justify-content:center;gap:8px;border-style:dashed;color:#a9ceff}
+  .orders-head{margin-top:27px}
+  .ticket-list{gap:8px}
+  .ticket-row{display:grid;grid-template-columns:35px minmax(0,1fr) auto;gap:9px;padding:11px;border-radius:14px}
+  .ticket-row>b{grid-column:2/-1;justify-self:start}
+  .mobile-nav{left:10px;right:10px;bottom:calc(7px + env(safe-area-inset-bottom));height:72px;padding:5px;border-radius:21px}
+  .main-area{padding-bottom:calc(190px + env(safe-area-inset-bottom))}
+  .app-footer{display:none}
+}
+@media(max-width:390px){
+  .main-area{padding-left:13px;padding-right:13px}
+  .page-heading{gap:8px}
+  .page-heading>.btn{max-width:116px}
+  .mini-stats{gap:6px}
+  .mini-stats>div{padding:10px 8px}
+  .mini-stats b{font-size:17px}
+  .mini-stats small{font-size:7px}
+  .table-card,.table-add{min-height:108px;padding:11px}
+}
