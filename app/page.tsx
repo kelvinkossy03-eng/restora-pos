@@ -1,0 +1,249 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Activity, ArrowDownRight, ArrowLeft, ArrowRight, BarChart3, Bell, Check, ChefHat,
+  ChevronDown, CircleDollarSign, Clock3, Coffee, CreditCard, LayoutDashboard,
+  LogOut, Minus, Package, Plus, Printer, RefreshCw, Search, Settings, ShieldCheck,
+  ShoppingBag, ShoppingCart, Table2, Users, Utensils, Wallet, X, Zap
+} from "lucide-react";
+
+type AnyRow = Record<string, any>;
+type Tab = "pos" | "kitchen" | "cashier" | "reports" | "manage";
+type Product = { id:string; category_id:string; name:string; price:string|number; station:string; track_stock:boolean; stock_qty:string|number; available:boolean };
+type Item = { id:string; productId:string|null; name:string; price:string|number; qty:string|number; note:string; status:string; plate:number; paid:boolean };
+type Order = { id:string; table_id:string|null; table_label:string|null; order_type:string; customer_name:string; note:string; created_at:string; updated_at:string; items:Item[] };
+
+const money = (value:number|string|undefined) => "₦" + Number(value||0).toLocaleString("en-NG",{minimumFractionDigits:0,maximumFractionDigits:2});
+const dateTime = (value?:string) => value ? new Date(value).toLocaleTimeString("en-NG",{hour:"2-digit",minute:"2-digit"}) : "";
+const statusTone = (status:string) => status==="ready"?"ready":status==="cooking"?"cooking":status==="served"?"served":"pending";
+
+async function api(path:string, options:RequestInit={}) {
+  const response = await fetch("/api/"+path,{...options,headers:{"Content-Type":"application/json",...(options.headers||{})},cache:"no-store"});
+  const data = await response.json().catch(()=>({error:"The server returned an unreadable response."}));
+  if (!response.ok) throw new Error(data.error || "Something went wrong.");
+  return data;
+}
+
+function BrandMark(){return <div className="brand-mark"><span>R</span><i></i></div>}
+function Button({children,onClick,kind="primary",disabled=false,className=""}:{children:React.ReactNode;onClick?:()=>void;kind?:"primary"|"ghost"|"soft"|"danger";disabled?:boolean;className?:string}){
+  return <button disabled={disabled} className={"btn "+kind+" "+className} onClick={onClick}>{children}</button>
+}
+function Modal({title,subtitle,onClose,children}:{title:string;subtitle?:string;onClose:()=>void;children:React.ReactNode}){
+  return <div className="modal-backdrop" onMouseDown={(e)=>{if(e.target===e.currentTarget)onClose()}}><section className="modal"><div className="modal-head"><div><h2>{title}</h2>{subtitle&&<p>{subtitle}</p>}</div><button className="icon-btn" onClick={onClose}><X size={18}/></button></div>{children}</section></div>
+}
+
+export default function Home(){
+  const [configured,setConfigured]=useState<boolean|null>(null);
+  const [needsSetup,setNeedsSetup]=useState(false);
+  const [session,setSession]=useState<AnyRow|null>(null);
+  const [data,setData]=useState<AnyRow|null>(null);
+  const [tab,setTab]=useState<Tab>("pos");
+  const [loading,setLoading]=useState(true);
+  const [error,setError]=useState("");
+  const [notice,setNotice]=useState("");
+  const [busy,setBusy]=useState(false);
+  const [queryText,setQueryText]=useState("");
+  const [category,setCategory]=useState("all");
+  const [selectedTable,setSelectedTable]=useState<string|null>(null);
+  const [cart,setCart]=useState<Array<{productId:string;name:string;price:number;qty:number;note:string;plate:number}>>([]);
+  const [orderType,setOrderType]=useState("dine_in");
+  const [customer,setCustomer]=useState("");
+  const [orderNote,setOrderNote]=useState("");
+  const [itemNote,setItemNote]=useState("");
+  const [modal,setModal]=useState<"order"|"payment"|"product"|"category"|"table"|"staff"|"shift"|"receipt"|null>(null);
+  const [activeOrder,setActiveOrder]=useState<Order|null>(null);
+  const [payItems,setPayItems]=useState<string[]>([]);
+  const [payValues,setPayValues]=useState({cash:"",transfer:"",pos:"",discount:"0",tip:"0"});
+  const [payReceipt,setPayReceipt]=useState<AnyRow|null>(null);
+  const [newProduct,setNewProduct]=useState({name:"",price:"",categoryId:"",station:"Kitchen",trackStock:false,stockQty:"0"});
+  const [newStaff,setNewStaff]=useState({name:"",username:"",role:"waiter",pin:""});
+  const [setup,setSetup]=useState({restaurantName:"",ownerName:"",username:"",password:"",phone:"",address:""});
+  const [login,setLogin]=useState({username:"",secret:"",method:"password"});
+  const [theme,setTheme]=useState("dark");
+
+  const loadBootstrap=useCallback(async()=>{
+    try{
+      const [boot,me]=await Promise.all([api("bootstrap"),api("me")]);
+      setConfigured(true);setNeedsSetup(!!boot.needsSetup);setSession(me.user||null);
+      if(me.user) setData(await api("snapshot"));
+      else setData(null);
+      setError("");
+    }catch(e){
+      setConfigured(false);
+      setData(null);
+      setError(e instanceof Error?e.message:"Unable to connect.");
+    }finally{setLoading(false)}
+  },[]);
+
+  const refresh=useCallback(async()=>{
+    if(!session)return;
+    try{const fresh=await api("snapshot");setData(fresh);setError("")}
+    catch(e){setError(e instanceof Error?e.message:"Unable to refresh.")}
+  },[session]);
+
+  useEffect(()=>{loadBootstrap();if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js").catch(()=>{});},[loadBootstrap]);
+  useEffect(()=>{if(!session)return;const timer=window.setInterval(refresh,5000);return()=>window.clearInterval(timer)},[session,refresh]);
+  useEffect(()=>{if(!notice)return;const timer=window.setTimeout(()=>setNotice(""),2800);return()=>window.clearTimeout(timer)},[notice]);
+
+  const role=String(session?.role||"");
+  const restaurant=data?.restaurant||{};
+  const products:Product[]=data?.products||[];
+  const categories:AnyRow[]=data?.categories||[];
+  const tables:AnyRow[]=data?.tables||[];
+  const orders:Order[]=data?.orders||[];
+  const users:AnyRow[]=data?.users||[];
+  const unpaid=(order:Order)=>order.items.filter(i=>!i.paid);
+  const orderTotal=(order:Order)=>unpaid(order).reduce((sum,i)=>sum+Number(i.price)*Number(i.qty),0);
+  const displayOrders=orders.filter(o=>unpaid(o).length>0);
+  const kitchenOrders=displayOrders.filter(o=>o.items.some(i=>!i.paid&&["pending","cooking"].includes(i.status)));
+  const readyCount=displayOrders.reduce((n,o)=>n+o.items.filter(i=>!i.paid&&i.status==="ready").length,0);
+  const todaySales=Number(data?.sales?.total||0);
+  const selectedProducts=products.filter(p=>p.available&&(!category||category==="all"||p.category_id===category)&&p.name.toLowerCase().includes(queryText.toLowerCase()));
+  const canManage=["owner","manager"].includes(role);
+  const nav: Array<{id:Tab;label:string;icon:any;roles:string[]}>=[
+    {id:"pos",label:"Orders",icon:ShoppingBag,roles:["owner","manager","waiter"]},
+    {id:"kitchen",label:"Kitchen",icon:ChefHat,roles:["owner","manager","waiter","kitchen"]},
+    {id:"cashier",label:"Cashier",icon:Wallet,roles:["owner","manager","cashier"]},
+    {id:"reports",label:"Reports",icon:BarChart3,roles:["owner","manager","cashier"]},
+    {id:"manage",label:"Manage",icon:Settings,roles:["owner","manager"]}
+  ].filter(item=>item.roles.includes(role));
+
+  const notify=(message:string)=>setNotice(message);
+  const logout=async()=>{try{await api("auth/logout",{method:"POST",body:"{}"})}catch{}setSession(null);setData(null);setTab("pos");setCart([]);};
+  const signIn=async()=>{
+    setBusy(true);setError("");
+    try{const r=await api("auth/login",{method:"POST",body:JSON.stringify(login)});setSession(r.user);setData(await api("snapshot"));notify("Welcome back, "+r.user.name);}
+    catch(e){setError(e instanceof Error?e.message:"Sign-in failed.");}
+    finally{setBusy(false)}
+  };
+  const createRestaurant=async()=>{
+    setBusy(true);setError("");
+    try{const r=await api("setup",{method:"POST",body:JSON.stringify(setup)});setSession(r.user);setNeedsSetup(false);setData(await api("snapshot"));notify("Restaurant workspace created.");}
+    catch(e){setError(e instanceof Error?e.message:"Setup failed.");}
+    finally{setBusy(false)}
+  };
+  const startOrder=(tableId:string|null,type="dine_in")=>{
+    setSelectedTable(tableId);setOrderType(type);setCart([]);setCustomer("");setOrderNote("");setModal("order");
+  };
+  const addToCart=(product:Product)=>{
+    setCart(items=>{
+      const found=items.find(i=>i.productId===product.id);
+      if(found)return items.map(i=>i.productId===product.id?{...i,qty:i.qty+1}:i);
+      return [...items,{productId:product.id,name:product.name,price:Number(product.price),qty:1,note:"",plate:1}];
+    });
+  };
+  const changeQty=(productId:string,delta:number)=>{
+    setCart(items=>items.map(i=>i.productId===productId?{...i,qty:i.qty+delta}:i).filter(i=>i.qty>0));
+  };
+  const sendOrder=async()=>{
+    if(!cart.length)return;
+    setBusy(true);
+    try{
+      const r=await api("orders",{method:"POST",body:JSON.stringify({tableId:selectedTable,orderType,customerName:customer,note:orderNote,items:cart.map(i=>({productId:i.productId,qty:i.qty,plate:i.plate,note:i.note}))})});
+      setModal(null);setCart([]);await refresh();notify("Order sent to kitchen.");setActiveOrder(r.order);
+    }catch(e){setError(e instanceof Error?e.message:"Could not send order.");}
+    finally{setBusy(false)}
+  };
+  const updateItem=async(itemId:string,status:string)=>{
+    try{await api("items/"+itemId,{method:"PATCH",body:JSON.stringify({status})});await refresh();notify(status==="ready"?"Dish marked ready.":"Kitchen ticket updated.");}
+    catch(e){setError(e instanceof Error?e.message:"Could not update item.")}
+  };
+  const openPayment=(order:Order)=>{
+    const ids=unpaid(order).map(i=>i.id);
+    setActiveOrder(order);setPayItems(ids);setPayValues({cash:String(orderTotal(order)),transfer:"",pos:"",discount:"0",tip:"0"});setModal("payment");
+  };
+  const paymentDue=useMemo(()=>{
+    if(!activeOrder)return 0;
+    const subtotal=activeOrder.items.filter(i=>payItems.includes(i.id)&&!i.paid).reduce((sum,i)=>sum+Number(i.price)*Number(i.qty),0);
+    return Math.max(0,subtotal-Math.max(0,Number(payValues.discount)||0)+(Number(payValues.tip)||0));
+  },[activeOrder,payItems,payValues]);
+  const payTotal=Number(payValues.cash||0)+Number(payValues.transfer||0)+Number(payValues.pos||0);
+  const collectPayment=async()=>{
+    if(!activeOrder||!payItems.length)return;
+    setBusy(true);setError("");
+    try{
+      const r=await api("payments",{method:"POST",body:JSON.stringify({orderId:activeOrder.id,itemIds:payItems,cash:payValues.cash,transfer:payValues.transfer,pos:payValues.pos,discount:payValues.discount,tip:payValues.tip})});
+      setPayReceipt({order:activeOrder,payment:r.payment,items:activeOrder.items.filter(i=>payItems.includes(i.id)),restaurant});
+      setModal("receipt");await refresh();notify("Payment recorded successfully.");
+    }catch(e){setError(e instanceof Error?e.message:"Payment could not be recorded.");}
+    finally{setBusy(false)}
+  };
+  const addProduct=async()=>{
+    setBusy(true);
+    try{await api("menu/products",{method:"POST",body:JSON.stringify(newProduct)});setModal(null);setNewProduct({name:"",price:"",categoryId:"",station:"Kitchen",trackStock:false,stockQty:"0"});await refresh();notify("Menu item added.");}
+    catch(e){setError(e instanceof Error?e.message:"Could not add menu item.");}
+    finally{setBusy(false)}
+  };
+  const addCategory=async()=>{
+    const name=window.prompt("Category name");if(!name)return;
+    try{await api("menu/categories",{method:"POST",body:JSON.stringify({name})});await refresh();notify("Category created.");}catch(e){setError(e instanceof Error?e.message:"Could not create category.")}
+  };
+  const addTable=async()=>{
+    const label=window.prompt("Table name, e.g. Table 9");if(!label)return;
+    try{await api("tables",{method:"POST",body:JSON.stringify({label})});await refresh();notify("Table added.");}catch(e){setError(e instanceof Error?e.message:"Could not add table.")}
+  };
+  const addStaff=async()=>{
+    setBusy(true);
+    try{await api("staff",{method:"POST",body:JSON.stringify(newStaff)});setModal(null);setNewStaff({name:"",username:"",role:"waiter",pin:""});await refresh();notify("Staff account created.");}
+    catch(e){setError(e instanceof Error?e.message:"Could not create staff user.")}
+    finally{setBusy(false)}
+  };
+  const closeShift=async()=>{
+    setBusy(true);
+    try{await api("shifts/close",{method:"POST",body:JSON.stringify({cash:0,transfer:0,pos:0,note:"Shift closed from Restora POS"})});setModal(null);await refresh();notify("Shift closure saved. Enter counted amounts in the shift close workflow before the end of service.");}
+    catch(e){setError(e instanceof Error?e.message:"Could not close shift.")}
+    finally{setBusy(false)}
+  };
+
+  if(loading)return <main className="boot-screen"><BrandMark/><div className="spinner"></div><p>Preparing your restaurant workspace</p></main>;
+
+  if(!configured){
+    return <main className="auth-shell"><div className="auth-brand"><BrandMark/><span>RESTORA <b>POS</b></span></div><section className="auth-card"><div className="auth-icon"><ShieldCheck/></div><span className="eyebrow">DATABASE CONNECTION REQUIRED</span><h1>Your restaurant deserves a proper system.</h1><p className="muted">This app is ready to connect to your dedicated Neon PostgreSQL database. Add DATABASE_URL to the tableside-pos project in Vercel, then redeploy. No sales, users or menu data will be stored only on this phone.</p><div className="setup-steps"><div><span>01</span><p>Open Vercel → tableside-pos → Settings → Environment Variables.</p></div><div><span>02</span><p>Add DATABASE_URL using your dedicated Neon pooled connection string.</p></div><div><span>03</span><p>Redeploy. Your one-time owner setup will appear here.</p></div></div><a className="btn primary full" href="https://vercel.com/kelvinkossy03-2247/tableside-pos/settings/environment-variables" target="_blank" rel="noreferrer">Open Vercel settings <ArrowRight size={17}/></a><small>AUTH_SECRET is managed by this project. Never paste database credentials into chat.</small>{error&&<p className="error-line">{error}</p>}</section></main>;
+  }
+
+  if(needsSetup){
+    return <main className="auth-shell"><div className="auth-brand"><BrandMark/><span>RESTORA <b>POS</b></span></div><section className="auth-card wide-auth"><span className="eyebrow">YOUR RESTAURANT · FIRST-TIME SETUP</span><h1>Welcome. Let’s set up your restaurant.</h1><p className="muted">Create the owner account. We’ll prepare your first menu categories and eight starter tables. You can edit every item and price before opening.</p><div className="form-grid"><label>Restaurant name<input value={setup.restaurantName} onChange={e=>setSetup({...setup,restaurantName:e.target.value})} placeholder="e.g. Village Kitchen"/></label><label>Your full name<input value={setup.ownerName} onChange={e=>setSetup({...setup,ownerName:e.target.value})} placeholder="Owner name"/></label><label>Owner username<input value={setup.username} onChange={e=>setSetup({...setup,username:e.target.value})} placeholder="Choose a username"/></label><label>Password<input type="password" value={setup.password} onChange={e=>setSetup({...setup,password:e.target.value})} placeholder="At least 8 characters"/></label><label>Phone number<input value={setup.phone} onChange={e=>setSetup({...setup,phone:e.target.value})} placeholder="Business phone"/></label><label>Address<input value={setup.address} onChange={e=>setSetup({...setup,address:e.target.value})} placeholder="Restaurant address"/></label></div>{error&&<p className="error-line">{error}</p>}<Button onClick={createRestaurant} disabled={busy||!setup.restaurantName||!setup.ownerName||!setup.username||setup.password.length<8}>{busy?"Creating workspace…":"Create restaurant workspace"} <ArrowRight size={17}/></Button><p className="fine-print">Your data is stored in your Neon database and accessed through secure server routes.</p></section></main>;
+  }
+
+  if(!session){
+    return <main className="auth-shell"><div className="auth-brand"><BrandMark/><span>RESTORA <b>POS</b></span></div><section className="auth-card"><span className="eyebrow">RESTAURANT OPERATIONS</span><h1>Good to see you again.</h1><p className="muted">Sign in to your restaurant workspace.</p><label>Staff username<input autoComplete="username" value={login.username} onChange={e=>setLogin({...login,username:e.target.value})} placeholder="Enter your username"/></label><label>Sign in with<div className="choice-row"><button className={login.method==="password"?"selected":""} onClick={()=>setLogin({...login,method:"password"})}>Password</button><button className={login.method==="pin"?"selected":""} onClick={()=>setLogin({...login,method:"pin"})}>Staff PIN</button></div></label><label>{login.method==="pin"?"4–6 digit PIN":"Password"}<input type={login.method==="pin"?"password":"password"} inputMode={login.method==="pin"?"numeric":"text"} value={login.secret} onChange={e=>setLogin({...login,secret:e.target.value})} placeholder={login.method==="pin"?"Enter staff PIN":"Enter your password"}/></label>{error&&<p className="error-line">{error}</p>}<Button onClick={signIn} disabled={busy||!login.username||!login.secret}>{busy?"Signing in…":"Sign in"} <ArrowRight size={17}/></Button><p className="fine-print">Ask your restaurant owner or manager for your staff username and PIN.</p></section></main>;
+  }
+
+  const navContent = <><div className="nav-brand"><BrandMark/><div>RESTORA <span>POS</span><small>RESTAURANT OS</small></div></div><div className="nav-label">WORKSPACE</div>{nav.map(item=>{const Icon=item.icon;return <button key={item.id} className={"side-link "+(tab===item.id?"active":"")} onClick={()=>setTab(item.id)}><Icon size={18}/><span>{item.label}</span>{item.id==="kitchen"&&readyCount>0&&<em>{readyCount}</em>}</button>})}<div className="nav-bottom"><div className="connection"><i></i><span>Cloud workspace connected</span></div><div className="user-chip"><div className="avatar">{String(session.name||"U").slice(0,1).toUpperCase()}</div><div><b>{session.name}</b><small>{role}</small></div><button title="Sign out" onClick={logout}><LogOut size={17}/></button></div></div></>;
+
+  return <div className="app-shell">
+    <aside className="sidebar">{navContent}</aside>
+    <main className="main-area">
+      <header className="topbar"><div className="mobile-brand"><BrandMark/><b>RESTORA <span>POS</span></b></div><div className="breadcrumb"><span>Workspace</span><ArrowRight size={13}/><b>{nav.find(n=>n.id===tab)?.label||"Orders"}</b></div><div className="top-actions"><span className="live-pill"><i></i> Live sync</span><button className="icon-btn" onClick={refresh} title="Refresh"><RefreshCw size={17}/></button><button className="profile-btn" onClick={logout}><div className="avatar">{String(session.name||"U").slice(0,1).toUpperCase()}</div><span>{session.name}</span><ChevronDown size={14}/></button></div></header>
+
+      {error&&<div className="alert-bar"><span>{error}</span><button onClick={()=>setError("")}><X size={16}/></button></div>}
+      {tab==="pos"&&<section className="page"><div className="page-heading"><div><span className="eyebrow">SERVICE FLOOR</span><h1>Take an order.</h1><p>Tables, takeaway and everything moving through service.</p></div><Button onClick={()=>startOrder(null,"takeaway")}><Plus size={17}/> New takeaway</Button></div><div className="mini-stats"><div><span>Open orders</span><b>{displayOrders.length}</b><small><Activity size={13}/> Active right now</small></div><div><span>Ready to serve</span><b>{readyCount}</b><small><ChefHat size={13}/> Kitchen completions</small></div><div><span>Today’s sales</span><b>{money(todaySales)}</b><small><ArrowDownRight size={13}/> Payments collected</small></div></div><div className="section-head"><div><h2>Dining room</h2><p>Tap an available table to start service.</p></div><span className="subtle-count">{tables.length} tables</span></div><div className="table-grid">{tables.map(t=>{const order=displayOrders.find(o=>o.table_id===t.id);const count=order?unpaid(order).length:0;const state=order?(order.items.find(i=>!i.paid)?.status||"pending"):"free";return <button key={t.id} className={"table-card "+stateTone(state)} onClick={()=>order?openPaymentFromTable():startOrder(t.id,"dine_in")}><div className="table-top"><Table2 size={18}/><span className={"table-state "+state}>{order?state:"Available"}</span></div><b>{t.label}</b><small>{order?count+" items · "+money(orderTotal(order)):(t.seats||4)+" seats"}</small>{order&&<div className="table-progress"><i/></div>}</button>;function openPaymentFromTable(){if(order){setActiveOrder(order);setTab("cashier");}}})}{canManage&&<button className="table-add" onClick={addTable}><Plus size={20}/><span>Add table</span></button>}</div><div className="section-head orders-head"><div><h2>Open tickets</h2><p>Latest activity from the floor.</p></div><button className="text-btn" onClick={()=>setTab("kitchen")}>View kitchen <ArrowRight size={15}/></button></div><div className="ticket-list">{displayOrders.slice(0,6).map(order=><button className="ticket-row" key={order.id} onClick={()=>{setActiveOrder(order);setTab("cashier")}}><div className="ticket-icon"><Utensils size={18}/></div><div className="ticket-name"><b>{order.table_label||"Takeaway"}</b><small>{order.customer_name||"Walk-in"} · {unpaid(order).length} items · {dateTime(order.created_at)}</small></div><span className={"status-tag "+statusTone(order.items.find(i=>!i.paid)?.status||"pending")}>{order.items.find(i=>!i.paid)?.status||"pending"}</span><b>{money(orderTotal(order))}</b></button>)}{displayOrders.length===0&&<div className="empty-state"><ShoppingBag size={22}/><b>No open tickets yet</b><span>Start at a table or create a takeaway order.</span></div>}</div></section>}
+
+      {tab==="kitchen"&&<section className="page"><div className="page-heading"><div><span className="eyebrow">KITCHEN DISPLAY</span><h1>Kitchen tickets.</h1><p>Work through the queue. Updates reach waiter and cashier screens.</p></div><div className="queue-count"><b>{kitchenOrders.length}</b><span>Active tickets</span></div></div><div className="kanban"><div className="kanban-column"><div className="column-head"><span className="column-dot pending-dot"/><b>New orders</b><em>{kitchenOrders.filter(o=>o.items.some(i=>!i.paid&&i.status==="pending")).length}</em></div>{kitchenOrders.map(order=>{const items=order.items.filter(i=>!i.paid&&i.status==="pending");if(!items.length)return null;return <article className="kitchen-card" key={order.id}><div className="kitchen-card-top"><div><b>{order.table_label||"Takeaway"}</b><small>{dateTime(order.created_at)} · {order.order_type.replace("_"," ")}</small></div><span className="ticket-number">NEW</span></div>{order.note&&<div className="kitchen-note">{order.note}</div>}{items.map(item=><div className="kitchen-item" key={item.id}><span className="quantity">{item.qty}×</span><div><b>{item.name}</b>{item.note&&<small>{item.note}</small>}</div></div>)}<Button className="full" onClick={()=>Promise.all(items.map(i=>updateItem(i.id,"cooking")))}>Start preparing <ArrowRight size={16}/></Button></article>})}</div><div className="kanban-column"><div className="column-head"><span className="column-dot cooking-dot"/><b>Cooking</b><em>{kitchenOrders.filter(o=>o.items.some(i=>!i.paid&&i.status==="cooking")).length}</em></div>{kitchenOrders.map(order=>{const items=order.items.filter(i=>!i.paid&&i.status==="cooking");if(!items.length)return null;return <article className="kitchen-card" key={order.id}><div className="kitchen-card-top"><div><b>{order.table_label||"Takeaway"}</b><small>{dateTime(order.created_at)}</small></div><span className="ticket-number warm">COOKING</span></div>{items.map(item=><div className="kitchen-item" key={item.id}><span className="quantity">{item.qty}×</span><div><b>{item.name}</b>{item.note&&<small>{item.note}</small>}</div></div>)}<Button className="full" onClick={()=>Promise.all(items.map(i=>updateItem(i.id,"ready")))}><Check size={16}/> Mark ready</Button></article>})}</div><div className="kanban-column"><div className="column-head"><span className="column-dot ready-dot"/><b>Ready to serve</b><em>{readyCount}</em></div>{displayOrders.map(order=>{const items=order.items.filter(i=>!i.paid&&i.status==="ready");if(!items.length)return null;return <article className="kitchen-card ready-card" key={order.id}><div className="kitchen-card-top"><div><b>{order.table_label||"Takeaway"}</b><small>Ready for collection</small></div><span className="ticket-number green">READY</span></div>{items.map(item=><div className="kitchen-item" key={item.id}><span className="quantity">{item.qty}×</span><div><b>{item.name}</b></div></div>)}<Button kind="soft" className="full" onClick={()=>Promise.all(items.map(i=>updateItem(i.id,"served")))}>Mark served <Check size={16}/></Button></article>})}</div></div></section>}
+
+      {tab==="cashier"&&<section className="page"><div className="page-heading"><div><span className="eyebrow">PAYMENTS & SETTLEMENT</span><h1>Cashier desk.</h1><p>Settle a full ticket or select plates for separate payments.</p></div><Button kind="soft" onClick={()=>setModal("shift")}><Clock3 size={17}/> Close shift</Button></div><div className="mini-stats"><div><span>Today collected</span><b>{money(todaySales)}</b><small>All payment methods</small></div><div><span>Outstanding</span><b>{money(displayOrders.reduce((n,o)=>n+orderTotal(o),0))}</b><small>Unpaid open items</small></div><div><span>Orders to settle</span><b>{displayOrders.length}</b><small>Waiting for payment</small></div></div><div className="section-head"><div><h2>Open bills</h2><p>Select a ticket to settle its unpaid items.</p></div></div><div className="bill-grid">{displayOrders.map(order=><article className="bill-card" key={order.id}><div className="bill-top"><div className="ticket-icon"><ReceiptIcon/></div><span className={"status-tag "+statusTone(order.items.find(i=>!i.paid)?.status||"pending")}>{order.items.find(i=>!i.paid)?.status||"pending"}</span></div><h3>{order.table_label||"Takeaway"}</h3><p>{order.customer_name||"Walk-in customer"} · {unpaid(order).length} unpaid items</p><div className="bill-total">{money(orderTotal(order))}</div><Button className="full" onClick={()=>openPayment(order)}>Collect payment <ArrowRight size={16}/></Button></article>)}{displayOrders.length===0&&<div className="empty-state"><Wallet size={22}/><b>All settled</b><span>New bills will appear here after orders are sent.</span></div>}</div></section>}
+
+      {tab==="reports"&&<ReportsPanel sales={data?.sales||{}} orders={orders} onRefresh={refresh} api={api}/>}
+      {tab==="manage"&&<section className="page"><div className="page-heading"><div><span className="eyebrow">RESTAURANT CONTROL</span><h1>Manage your setup.</h1><p>Keep the menu, team and dining room in order.</p></div></div><div className="manage-grid"><article className="manage-card"><div className="manage-card-head"><div className="manage-icon"><Utensils/></div><Button kind="soft" onClick={()=>setModal("product")}><Plus size={15}/> Add item</Button></div><h3>Menu & categories</h3><p>{products.length} products · {categories.length} categories</p><div className="manage-lines">{categories.map(c=><div key={c.id}><span>{c.name}</span><b>{products.filter(p=>p.category_id===c.id).length}</b></div>)}</div><button className="text-btn" onClick={addCategory}>Add category <ArrowRight size={15}/></button></article><article className="manage-card"><div className="manage-card-head"><div className="manage-icon"><Table2/></div><Button kind="soft" onClick={addTable}><Plus size={15}/> Add table</Button></div><h3>Dining room</h3><p>{tables.length} active tables</p><div className="manage-lines">{tables.slice(0,5).map(t=><div key={t.id}><span>{t.label}</span><b>{t.seats||4} seats</b></div>)}</div></article><article className="manage-card"><div className="manage-card-head"><div className="manage-icon"><Users/></div><Button kind="soft" onClick={()=>setModal("staff")}><Plus size={15}/> Add staff</Button></div><h3>Team access</h3><p>Role-based screens and PIN access</p><div className="manage-lines">{["manager","waiter","kitchen","cashier"].map(r=><div key={r}><span>{r.charAt(0).toUpperCase()+r.slice(1)}</span><b>{users.filter(u=>u.role===r&&u.active).length}</b></div>)}</div></article><article className="manage-card"><div className="manage-card-head"><div className="manage-icon"><ShieldCheck/></div><span className="secure-label"><Check size={13}/> Secure</span></div><h3>Business details</h3><p>{restaurant.name||"Restaurant"} · NGN currency</p><div className="manage-lines"><div><span>Phone</span><b>{restaurant.phone||"Not added"}</b></div><div><span>Location</span><b>{restaurant.address||"Not added"}</b></div></div></article></div></section>}
+      <footer className="app-footer"><span>RESTORA POS</span><span>Restaurant operations · ₦ NGN</span></footer>
+    </main>
+    <nav className="mobile-nav">{nav.map(item=>{const Icon=item.icon;return <button key={item.id} className={tab===item.id?"active":""} onClick={()=>setTab(item.id)}><Icon size={19}/><span>{item.label}</span>{item.id==="kitchen"&&readyCount>0&&<i>{readyCount}</i>}</button>})}</nav>
+    {notice&&<div className="toast"><Check size={16}/>{notice}</div>}
+    {modal==="order"&&<Modal title={selectedTable?"New table order":"New takeaway order"} subtitle="Select menu items and send the ticket to the kitchen." onClose={()=>setModal(null)}><div className="order-fields"><input placeholder="Customer name (optional)" value={customer} onChange={e=>setCustomer(e.target.value)}/><input placeholder="Order note for kitchen" value={orderNote} onChange={e=>setOrderNote(e.target.value)}/></div><div className="order-search"><Search size={17}/><input value={queryText} onChange={e=>setQueryText(e.target.value)} placeholder="Search menu"/></div><div className="category-pills"><button className={category==="all"?"active":""} onClick={()=>setCategory("all")}>All</button>{categories.map(c=><button key={c.id} className={category===c.id?"active":""} onClick={()=>setCategory(c.id)}>{c.name}</button>)}</div><div className="product-grid">{selectedProducts.map(p=><button className="menu-product" key={p.id} onClick={()=>addToCart(p)}><span>{p.station==="Bar"?<Coffee size={17}/>:<Utensils size={17}/>}</span><b>{p.name}</b><small>{money(p.price)}</small><em><Plus size={14}/> Add</em></button>)}</div><div className="cart-panel"><div className="cart-heading"><b>Order summary</b><span>{cart.length} items</span></div>{cart.map(item=><div className="cart-item" key={item.productId}><div><b>{item.name}</b><small>{money(item.price)} each</small></div><div className="qty-control"><button onClick={()=>changeQty(item.productId,-1)}><Minus size={14}/></button><b>{item.qty}</b><button onClick={()=>changeQty(item.productId,1)}><Plus size={14}/></button></div><b>{money(item.qty*item.price)}</b></div>)}{cart.length===0&&<p className="muted">Tap a menu item to add it to this order.</p>}<div className="cart-total"><span>Total</span><b>{money(cart.reduce((s,i)=>s+i.qty*i.price,0))}</b></div><Button className="full" onClick={sendOrder} disabled={!cart.length||busy}>{busy?"Sending order…":"Send to kitchen"} <ArrowRight size={17}/></Button></div></Modal>}
+    {modal==="payment"&&activeOrder&&<Modal title="Collect payment" subtitle={(activeOrder.table_label||"Takeaway")+" · select the items being paid now"} onClose={()=>setModal(null)}><div className="payment-items">{activeOrder.items.filter(i=>!i.paid).map(item=><label key={item.id} className="pay-item"><input type="checkbox" checked={payItems.includes(item.id)} onChange={e=>setPayItems(ids=>e.target.checked?[...ids,item.id]:ids.filter(id=>id!==item.id))}/><span><b>{item.qty}× {item.name}</b><small>Plate {item.plate} · {money(Number(item.price)*Number(item.qty))}</small></span><strong>{money(Number(item.price)*Number(item.qty))}</strong></label>)}</div><div className="form-grid pay-grid"><label>Discount (₦)<input type="number" min="0" value={payValues.discount} onChange={e=>setPayValues({...payValues,discount:e.target.value})}/></label><label>Tip (₦)<input type="number" min="0" value={payValues.tip} onChange={e=>setPayValues({...payValues,tip:e.target.value})}/></label><label><span><Wallet size={15}/> Cash</span><input type="number" min="0" value={payValues.cash} onChange={e=>setPayValues({...payValues,cash:e.target.value})}/></label><label><span><Activity size={15}/> Transfer</span><input type="number" min="0" value={payValues.transfer} onChange={e=>setPayValues({...payValues,transfer:e.target.value})}/></label><label><span><CreditCard size={15}/> POS</span><input type="number" min="0" value={payValues.pos} onChange={e=>setPayValues({...payValues,pos:e.target.value})}/></label></div><div className="payment-summary"><div><span>Amount due</span><b>{money(paymentDue)}</b></div><div><span>Payment entered</span><b>{money(payTotal)}</b></div><div className={Math.abs(paymentDue-payTotal)>1?"balance-error":"balance-ok"}><span>{payTotal>paymentDue?"Overpaid":payTotal<paymentDue?"Balance remaining":"Payment balanced"}</span><b>{money(Math.abs(paymentDue-payTotal))}</b></div></div><Button className="full" onClick={collectPayment} disabled={busy||payItems.length===0||Math.abs(paymentDue-payTotal)>1}>{busy?"Recording payment…":"Confirm payment"} <Check size={17}/></Button></Modal>}
+    {modal==="receipt"&&payReceipt&&<Modal title="Payment receipt" subtitle="Payment has been saved to the restaurant ledger." onClose={()=>setModal(null)}><div className="receipt" id="receipt"><div className="receipt-brand"><BrandMark/><div><b>{payReceipt.restaurant.name||"Restaurant"}</b><small>{payReceipt.restaurant.phone||""}</small></div></div><div className="receipt-meta"><span>{payReceipt.order.table_label||"Takeaway order"}</span><span>{new Date().toLocaleString("en-NG")}</span></div>{payReceipt.items.map((i:Item)=><div className="receipt-line" key={i.id}><span>{i.qty}× {i.name}</span><b>{money(Number(i.price)*Number(i.qty))}</b></div>)}<div className="receipt-line total"><span>Paid</span><b>{money(payReceipt.payment.due)}</b></div><div className="receipt-line"><span>Cash</span><b>{money(payReceipt.payment.breakdown.Cash)}</b></div><div className="receipt-line"><span>Transfer</span><b>{money(payReceipt.payment.breakdown.Transfer)}</b></div><div className="receipt-line"><span>POS</span><b>{money(payReceipt.payment.breakdown.POS)}</b></div><p className="receipt-thanks">{payReceipt.restaurant.receipt_footer||"Thank you. Please come again."}</p></div><div className="receipt-actions"><Button kind="soft" onClick={()=>window.print()}><Printer size={16}/> Print receipt</Button><Button onClick={()=>{setModal(null);setPayReceipt(null)}}>Done</Button></div></Modal>}
+    {modal==="product"&&<Modal title="Add menu item" subtitle="Add a product or dish to the menu." onClose={()=>setModal(null)}><div className="form-grid"><label>Product name<input value={newProduct.name} onChange={e=>setNewProduct({...newProduct,name:e.target.value})}/></label><label>Price (₦)<input type="number" min="0" value={newProduct.price} onChange={e=>setNewProduct({...newProduct,price:e.target.value})}/></label><label>Category<select value={newProduct.categoryId} onChange={e=>setNewProduct({...newProduct,categoryId:e.target.value})}><option value="">Uncategorised</option>{categories.map(c=><option value={c.id} key={c.id}>{c.name}</option>)}</select></label><label>Preparation station<select value={newProduct.station} onChange={e=>setNewProduct({...newProduct,station:e.target.value})}><option>Kitchen</option><option>Bar</option></select></label><label className="check-label"><input type="checkbox" checked={newProduct.trackStock} onChange={e=>setNewProduct({...newProduct,trackStock:e.target.checked})}/> Track stock</label>{newProduct.trackStock&&<label>Opening quantity<input type="number" min="0" value={newProduct.stockQty} onChange={e=>setNewProduct({...newProduct,stockQty:e.target.value})}/></label>}</div><Button className="full" onClick={addProduct} disabled={busy||!newProduct.name||!newProduct.price}>Save menu item</Button></Modal>}
+    {modal==="staff"&&<Modal title="Add staff member" subtitle="Set a role and a private 4–6 digit PIN." onClose={()=>setModal(null)}><div className="form-grid"><label>Staff full name<input value={newStaff.name} onChange={e=>setNewStaff({...newStaff,name:e.target.value})}/></label><label>Username<input value={newStaff.username} onChange={e=>setNewStaff({...newStaff,username:e.target.value})}/></label><label>Role<select value={newStaff.role} onChange={e=>setNewStaff({...newStaff,role:e.target.value})}><option value="waiter">Waiter</option><option value="kitchen">Kitchen</option><option value="cashier">Cashier</option>{role==="owner"&&<option value="manager">Manager</option>}</select></label><label>Staff PIN<input inputMode="numeric" maxLength={6} value={newStaff.pin} onChange={e=>setNewStaff({...newStaff,pin:e.target.value.replace(/\D/g,"")})}/></label></div><Button className="full" onClick={addStaff} disabled={busy||!newStaff.name||!newStaff.username||newStaff.pin.length<4}>Create staff account</Button></Modal>}
+    {modal==="shift"&&<Modal title="Close shift" subtitle="This records a shift closure against the day’s payments." onClose={()=>setModal(null)}><div className="shift-note"><ShieldCheck/><p>Before confirming, count cash in the drawer and compare bank transfers and POS settlement slips. Entered totals can be reconciled in the shift report.</p></div><Button className="full" onClick={closeShift} disabled={busy}>Record shift closure <Check size={17}/></Button></Modal>}
+  </div>;
+}
+
+function ReceiptIcon(){return <Printer size={18}/>}
+
+function ReportsPanel({sales,orders,onRefresh,api}:{sales:AnyRow;orders:Order[];onRefresh:()=>void;api:(path:string,options?:RequestInit)=>Promise<any>}){
+  const [report,setReport]=useState<AnyRow|null>(null);
+  useEffect(()=>{api("reports").then(setReport).catch(()=>{})},[api]);
+  const paidItems=orders.reduce((n,o)=>n+o.items.filter(i=>i.paid).length,0);
+  return <section className="page"><div className="page-heading"><div><span className="eyebrow">BUSINESS PERFORMANCE</span><h1>Sales overview.</h1><p>See what’s coming through the till and the busiest menu items.</p></div><Button kind="soft" onClick={onRefresh}><RefreshCw size={16}/> Refresh</Button></div><div className="mini-stats"><div><span>Today’s collected sales</span><b>{money(sales.total)}</b><small>{sales.count||0} successful payments</small></div><div><span>Cash received</span><b>{money(sales.cash)}</b><small>Cash payments</small></div><div><span>Bank transfer</span><b>{money(sales.transfer)}</b><small>Transfer payments</small></div><div><span>POS received</span><b>{money(sales.pos)}</b><small>Card terminal payments</small></div></div><div className="section-head"><div><h2>Top-selling items</h2><p>Last 30 days</p></div></div><div className="report-list">{(report?.popular||[]).map((item:AnyRow,i:number)=><div className="report-row" key={item.name}><div className="rank">{String(i+1).padStart(2,"0")}</div><div className="report-name"><b>{item.name}</b><small>{Number(item.quantity)} items sold</small></div><b>{money(item.revenue)}</b></div>)}{!report?.popular?.length&&<div className="empty-state"><BarChart3 size={22}/><b>Your sales story starts here</b><span>Top-selling dishes appear after your first completed payments.</span></div>}</div><div className="report-foot"><span>{paidItems} paid order lines in currently open tickets.</span><span>Amounts shown in Nigerian naira.</span></div></section>
+}

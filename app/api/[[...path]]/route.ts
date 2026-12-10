@@ -1,0 +1,244 @@
+import { NextRequest } from "next/server";
+import { compareSecret, hashSecret, initSchema, issueSession, query, readSession, sessionCookie, transaction } from "@/lib/db";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+type Auth = { id: string; restaurantId: string; role: string; name: string };
+const json = (data: unknown, status = 200, headers?: HeadersInit) =>
+  Response.json(data, { status, headers });
+const body = async (request: Request) => request.json().catch(() => ({}));
+const fail = (message: string, status = 400) => json({ error: message }, status);
+const allowed = (auth: Auth, roles: string[]) => roles.includes(auth.role);
+const audit = async (auth: Auth, action: string, entity: string, entityId = "", details: unknown = {}) => {
+  await query("INSERT INTO restora_audit_events (restaurant_id,user_id,action,entity,entity_id,details) VALUES ($1,$2,$3,$4,$5,$6)", [auth.restaurantId, auth.id, action, entity, entityId, JSON.stringify(details)]);
+};
+
+async function requireAuth(request: Request, roles?: string[]) {
+  const auth = await readSession(request) as Auth | null;
+  if (!auth) throw Object.assign(new Error("Sign in to continue."), { status: 401 });
+  if (roles && !allowed(auth, roles)) throw Object.assign(new Error("Your staff role does not have permission for this action."), { status: 403 });
+  return auth;
+}
+
+async function snapshot(auth: Auth) {
+  const [restaurant, users, tables, categories, products, orders, sales, shifts] = await Promise.all([
+    query("SELECT id,name,phone,address,currency,tax_rate,service_rate,receipt_footer FROM restora_restaurants WHERE id=$1", [auth.restaurantId]),
+    query("SELECT id,name,username,role,active,created_at FROM restora_users WHERE restaurant_id=$1 ORDER BY created_at", [auth.restaurantId]),
+    query("SELECT id,label,section,seats,sort_order,active FROM restora_tables WHERE restaurant_id=$1 AND active=true ORDER BY sort_order,label", [auth.restaurantId]),
+    query("SELECT id,name,sort_order FROM restora_categories WHERE restaurant_id=$1 AND active=true ORDER BY sort_order,name", [auth.restaurantId]),
+    query("SELECT id,category_id,name,sku,price,station,track_stock,stock_qty,available FROM restora_products WHERE restaurant_id=$1 ORDER BY name", [auth.restaurantId]),
+    query("SELECT o.id,o.table_id,o.order_type,o.customer_name,o.note,o.status,o.created_at,o.updated_at,t.label AS table_label, COALESCE(json_agg(json_build_object('id',i.id,'productId',i.product_id,'name',i.name,'price',i.price,'qty',i.qty,'note',i.note,'status',i.status,'plate',i.plate,'paid',i.paid) ORDER BY i.created_at) FILTER (WHERE i.id IS NOT NULL),'[]') AS items FROM restora_orders o LEFT JOIN restora_tables t ON t.id=o.table_id LEFT JOIN restora_order_items i ON i.order_id=o.id WHERE o.restaurant_id=$1 AND o.closed_at IS NULL GROUP BY o.id,t.label ORDER BY o.created_at DESC", [auth.restaurantId]),
+    query("SELECT COALESCE(sum(amount),0) AS total, count(*)::int AS count, COALESCE(sum((breakdown->>'Cash')::numeric),0) AS cash, COALESCE(sum((breakdown->>'Transfer')::numeric),0) AS transfer, COALESCE(sum((breakdown->>'POS')::numeric),0) AS pos FROM restora_payments WHERE restaurant_id=$1 AND created_at::date=current_date", [auth.restaurantId]),
+    query("SELECT id,opened_at,closed_at,expected_cash,counted_cash,expected_transfer,counted_transfer,expected_pos,counted_pos FROM restora_shifts WHERE restaurant_id=$1 ORDER BY opened_at DESC LIMIT 10", [auth.restaurantId])
+  ]);
+  return {
+    user: { id: auth.id, name: auth.name, role: auth.role },
+    restaurant: restaurant.rows[0],
+    users: users.rows,
+    tables: tables.rows,
+    categories: categories.rows,
+    products: products.rows,
+    orders: orders.rows,
+    sales: sales.rows[0],
+    shifts: shifts.rows
+  };
+}
+
+async function getHandler(request: NextRequest, path: string[]) {
+  const endpoint = path.join("/");
+  if (endpoint === "health" || endpoint === "bootstrap") {
+    await initSchema();
+    const result = await query("SELECT count(*)::int AS count FROM restora_restaurants");
+    return json({ configured: true, needsSetup: result.rows[0].count === 0, restaurants: result.rows[0].count });
+  }
+  if (endpoint === "me") {
+    const auth = await readSession(request) as Auth | null;
+    if (!auth) return json({ user: null });
+    await initSchema();
+    return json({ user: { id: auth.id, name: auth.name, role: auth.role } });
+  }
+  const auth = await requireAuth(request);
+  if (endpoint === "snapshot") {
+    await initSchema();
+    return json(await snapshot(auth));
+  }
+  if (endpoint === "reports") {
+    if (!allowed(auth, ["owner", "manager", "cashier"])) return fail("Not allowed.", 403);
+    const totals = await query("SELECT COALESCE(sum(amount),0) AS total,count(*)::int AS transactions,COALESCE(sum((breakdown->>'Cash')::numeric),0) AS cash,COALESCE(sum((breakdown->>'Transfer')::numeric),0) AS transfer,COALESCE(sum((breakdown->>'POS')::numeric),0) AS pos FROM restora_payments WHERE restaurant_id=$1 AND created_at >= now()-interval '30 days'", [auth.restaurantId]);
+    const popular = await query("SELECT i.name,sum(i.qty)::numeric AS quantity,sum(i.qty*i.price)::numeric AS revenue FROM restora_order_items i JOIN restora_orders o ON o.id=i.order_id WHERE o.restaurant_id=$1 AND o.created_at >= now()-interval '30 days' GROUP BY i.name ORDER BY quantity DESC LIMIT 8", [auth.restaurantId]);
+    return json({ totals: totals.rows[0], popular: popular.rows });
+  }
+  return fail("Endpoint not found.", 404);
+}
+
+async function postHandler(request: NextRequest, path: string[]) {
+  const endpoint = path.join("/");
+  const data = await body(request);
+  if (endpoint === "setup") {
+    await initSchema();
+    const existing = await query("SELECT id FROM restora_restaurants LIMIT 1");
+    if (existing.rowCount) return fail("Restaurant setup has already been completed.", 409);
+    const restaurantName = String(data.restaurantName || "").trim();
+    const ownerName = String(data.ownerName || "").trim();
+    const username = String(data.username || "").trim().toLowerCase();
+    const password = String(data.password || "");
+    if (!restaurantName || !ownerName || !username || password.length < 8) return fail("Enter the restaurant name, your name, a username and a password of at least 8 characters.");
+    const result = await transaction(async (client) => {
+      const r = await client.query("INSERT INTO restora_restaurants (name,phone,address,currency) VALUES ($1,$2,$3,'NGN') RETURNING id", [restaurantName, String(data.phone || ""), String(data.address || "")]);
+      const rid = r.rows[0].id;
+      const u = await client.query("INSERT INTO restora_users (restaurant_id,name,email,username,role,password_hash) VALUES ($1,$2,$3,$4,'owner',$5) RETURNING id,restaurant_id,name,role", [rid, ownerName, data.email ? String(data.email).trim().toLowerCase() : null, username, await hashSecret(password)]);
+      for (const [index, name] of ["Swallow", "Soup", "Protein", "Drinks"].entries()) {
+        const c = await client.query("INSERT INTO restora_categories (restaurant_id,name,sort_order) VALUES ($1,$2,$3) RETURNING id", [rid, name, index]);
+        const cid = c.rows[0].id;
+        const defaults: Array<[string,number,string]> = index === 0 ? [["Garri",500,"Kitchen"],["Fufu",500,"Kitchen"],["Semo",500,"Kitchen"]] : index === 1 ? [["Afang soup",1500,"Kitchen"],["Oha soup",1500,"Kitchen"],["Vegetable soup",1500,"Kitchen"]] : index === 2 ? [["Beef",1000,"Kitchen"],["Shaki",1000,"Kitchen"],["Fried fish",1500,"Kitchen"]] : [["Bottled water",300,"Bar"],["Soft drink",500,"Bar"]];
+        for (const item of defaults) await client.query("INSERT INTO restora_products (restaurant_id,category_id,name,price,station) VALUES ($1,$2,$3,$4,$5)", [rid,cid,item[0],item[1],item[2]]);
+      }
+      for (let i=1;i<=8;i++) await client.query("INSERT INTO restora_tables (restaurant_id,label,sort_order,seats) VALUES ($1,$2,$3,4)", [rid,"Table "+i,i]);
+      await client.query("INSERT INTO restora_audit_events (restaurant_id,user_id,action,entity,details) VALUES ($1,$2,'setup','restaurant',$3)", [rid,u.rows[0].id,JSON.stringify({restaurantName})]);
+      return u.rows[0];
+    });
+    const token = await issueSession(result);
+    return json({ ok: true, user: result }, 201, { "Set-Cookie": sessionCookie(token) });
+  }
+  if (endpoint === "auth/login") {
+    await initSchema();
+    const username = String(data.username || "").trim().toLowerCase();
+    const value = String(data.secret || "");
+    const method = data.method === "pin" ? "pin" : "password";
+    if (!username || !value) return fail("Enter your staff username and sign-in code.");
+    const result = await query("SELECT id,restaurant_id,name,role,username,password_hash,pin_hash FROM restora_users WHERE lower(username)=lower($1) AND active=true LIMIT 1", [username]);
+    const user = result.rows[0];
+    const hash = method === "pin" ? user?.pin_hash : user?.password_hash;
+    if (!user || !hash || !(await compareSecret(value, hash))) return fail("The username or sign-in code is incorrect.", 401);
+    const token = await issueSession(user);
+    await query("INSERT INTO restora_audit_events (restaurant_id,user_id,action,entity) VALUES ($1,$2,'login','session')", [user.restaurant_id,user.id]);
+    return json({ ok: true, user: { id:user.id,name:user.name,role:user.role } }, 200, { "Set-Cookie": sessionCookie(token) });
+  }
+  if (endpoint === "auth/logout") return json({ ok: true }, 200, { "Set-Cookie": sessionCookie("",true) });
+
+  const auth = await requireAuth(request);
+  if (endpoint === "orders") {
+    if (!allowed(auth, ["owner","manager","waiter"])) return fail("Not allowed.",403);
+    const items = Array.isArray(data.items) ? data.items : [];
+    if (!items.length) return fail("Add at least one menu item.");
+    const result = await transaction(async (client) => {
+      const order = await client.query("INSERT INTO restora_orders (restaurant_id,table_id,order_type,customer_name,note,created_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *", [auth.restaurantId,data.tableId || null,data.orderType || "dine_in",String(data.customerName || ""),String(data.note || ""),auth.id]);
+      for (const item of items) {
+        const product = await client.query("SELECT id,name,price,available FROM restora_products WHERE id=$1 AND restaurant_id=$2 FOR SHARE", [item.productId,auth.restaurantId]);
+        if (!product.rowCount || !product.rows[0].available) throw new Error("One of the selected menu items is no longer available.");
+        await client.query("INSERT INTO restora_order_items (order_id,product_id,name,price,qty,note,plate,status) VALUES ($1,$2,$3,$4,$5,$6,$7,'pending')", [order.rows[0].id,product.rows[0].id,product.rows[0].name,product.rows[0].price,Math.max(1,Number(item.qty)||1),String(item.note||""),Math.max(1,Number(item.plate)||1)]);
+      }
+      return order.rows[0];
+    });
+    await audit(auth,"order_created","order",result.id,{itemCount:items.length});
+    return json({ ok:true,order:result },201);
+  }
+  if (endpoint === "payments") {
+    if (!allowed(auth, ["owner","manager","cashier"])) return fail("Not allowed.",403);
+    const itemIds = Array.isArray(data.itemIds) ? data.itemIds : [];
+    const breakdown = { Cash:Math.max(0,Number(data.cash)||0), Transfer:Math.max(0,Number(data.transfer)||0), POS:Math.max(0,Number(data.pos)||0) };
+    const tendered = breakdown.Cash + breakdown.Transfer + breakdown.POS;
+    if (!data.orderId || !itemIds.length || tendered <= 0) return fail("Choose unpaid order items and enter a payment amount.");
+    const result = await transaction(async (client) => {
+      const found = await client.query("SELECT i.* FROM restora_order_items i JOIN restora_orders o ON o.id=i.order_id WHERE o.id=$1 AND o.restaurant_id=$2 AND i.id=ANY($3::uuid[]) AND i.paid=false FOR UPDATE OF i", [data.orderId,auth.restaurantId,itemIds]);
+      if (found.rowCount !== itemIds.length) throw new Error("Some selected items were already paid or no longer belong to this order.");
+      const subtotal = found.rows.reduce((sum: number,item: any)=>sum+Number(item.price)*Number(item.qty),0);
+      const discount = Math.max(0,Math.min(subtotal,Number(data.discount)||0));
+      const tip = Math.max(0,Number(data.tip)||0);
+      const due = Math.round((subtotal-discount+tip)*100)/100;
+      if (Math.abs(tendered-due) > 1) throw new Error("Payment must equal the selected items' total after discount and tip. Amount due: "+due);
+      const payment = await client.query("INSERT INTO restora_payments (restaurant_id,order_id,amount,method,breakdown,discount,tip,reference,created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id", [auth.restaurantId,data.orderId,due,Object.entries(breakdown).filter((entry)=>entry[1]>0).map((entry)=>entry[0]).join("+"),JSON.stringify(breakdown),discount,tip,String(data.reference||""),auth.id]);
+      for (const item of found.rows) {
+        await client.query("INSERT INTO restora_payment_allocations (payment_id,order_item_id,amount) VALUES ($1,$2,$3)", [payment.rows[0].id,item.id,Number(item.price)*Number(item.qty)]);
+        await client.query("UPDATE restora_order_items SET paid=true WHERE id=$1",[item.id]);
+        if (item.product_id) await client.query("UPDATE restora_products SET stock_qty=GREATEST(0,stock_qty-$1) WHERE id=$2 AND restaurant_id=$3 AND track_stock=true",[Number(item.qty),item.product_id,auth.restaurantId]);
+      }
+      await client.query("UPDATE restora_orders SET closed_at=CASE WHEN NOT EXISTS (SELECT 1 FROM restora_order_items WHERE order_id=$1 AND paid=false) THEN now() ELSE closed_at END,updated_at=now() WHERE id=$1",[data.orderId]);
+      return { id:payment.rows[0].id,subtotal,discount,tip,due,breakdown };
+    });
+    await audit(auth,"payment_collected","payment",result.id,{orderId:data.orderId,amount:result.due,breakdown});
+    return json({ok:true,payment:result},201);
+  }
+  if (endpoint === "menu/categories") {
+    if (!allowed(auth,["owner","manager"])) return fail("Not allowed.",403);
+    const name=String(data.name||"").trim();
+    if (!name) return fail("Enter a category name.");
+    const r=await query("INSERT INTO restora_categories (restaurant_id,name,sort_order) VALUES ($1,$2,99) RETURNING *",[auth.restaurantId,name]);
+    return json({ok:true,category:r.rows[0]},201);
+  }
+  if (endpoint === "menu/products") {
+    if (!allowed(auth,["owner","manager"])) return fail("Not allowed.",403);
+    const name=String(data.name||"").trim(),price=Number(data.price);
+    if (!name || !Number.isFinite(price) || price<0) return fail("Enter a valid product name and price.");
+    const r=await query("INSERT INTO restora_products (restaurant_id,category_id,name,price,station,track_stock,stock_qty) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *",[auth.restaurantId,data.categoryId||null,name,price,String(data.station||"Kitchen"),!!data.trackStock,Math.max(0,Number(data.stockQty)||0)]);
+    await audit(auth,"product_created","product",r.rows[0].id,{name,price});
+    return json({ok:true,product:r.rows[0]},201);
+  }
+  if (endpoint === "tables") {
+    if (!allowed(auth,["owner","manager"])) return fail("Not allowed.",403);
+    const label=String(data.label||"").trim();
+    if (!label) return fail("Enter a table name.");
+    const r=await query("INSERT INTO restora_tables (restaurant_id,label,section,seats,sort_order) VALUES ($1,$2,$3,$4,99) RETURNING *",[auth.restaurantId,label,String(data.section||"Main floor"),Math.max(1,Number(data.seats)||4)]);
+    return json({ok:true,table:r.rows[0]},201);
+  }
+  if (endpoint === "staff") {
+    if (!allowed(auth,["owner","manager"])) return fail("Not allowed.",403);
+    const name=String(data.name||"").trim(),username=String(data.username||"").trim().toLowerCase(),role=String(data.role||"");
+    if (!name || !username || !["manager","waiter","kitchen","cashier"].includes(role)) return fail("Enter a name, username and valid staff role.");
+    if (role==="manager" && auth.role!=="owner") return fail("Only the owner can create a manager.",403);
+    const pin=String(data.pin||"");
+    if (!/^\d{4,6}$/.test(pin)) return fail("Set a 4 to 6 digit staff PIN.");
+    const r=await query("INSERT INTO restora_users (restaurant_id,name,username,role,pin_hash) VALUES ($1,$2,$3,$4,$5) RETURNING id,name,username,role,active",[auth.restaurantId,name,username,role,await hashSecret(pin)]);
+    await audit(auth,"staff_created","user",r.rows[0].id,{role,username});
+    return json({ok:true,user:r.rows[0]},201);
+  }
+  if (endpoint === "shifts/close") {
+    if (!allowed(auth,["owner","manager","cashier"])) return fail("Not allowed.",403);
+    const totals=await query("SELECT COALESCE(sum((breakdown->>'Cash')::numeric),0) AS cash,COALESCE(sum((breakdown->>'Transfer')::numeric),0) AS transfer,COALESCE(sum((breakdown->>'POS')::numeric),0) AS pos FROM restora_payments WHERE restaurant_id=$1 AND created_at >= COALESCE((SELECT max(closed_at) FROM restora_shifts WHERE restaurant_id=$1),date_trunc('day',now()))",[auth.restaurantId]);
+    const t=totals.rows[0];
+    const r=await query("INSERT INTO restora_shifts (restaurant_id,closed_by,closed_at,expected_cash,counted_cash,expected_transfer,counted_transfer,expected_pos,counted_pos,note) VALUES ($1,$2,now(),$3,$4,$5,$6,$7,$8,$9) RETURNING *",[auth.restaurantId,auth.id,t.cash,Number(data.cash)||0,t.transfer,Number(data.transfer)||0,t.pos,Number(data.pos)||0,String(data.note||"")]);
+    await audit(auth,"shift_closed","shift",r.rows[0].id,{expected:t,counted:data});
+    return json({ok:true,shift:r.rows[0]},201);
+  }
+  if (endpoint === "settings") {
+    if (!allowed(auth,["owner","manager"])) return fail("Not allowed.",403);
+    const r=await query("UPDATE restora_restaurants SET name=$2,phone=$3,address=$4,receipt_footer=$5,tax_rate=$6,service_rate=$7 WHERE id=$1 RETURNING id,name,phone,address,currency,tax_rate,service_rate,receipt_footer",[auth.restaurantId,String(data.name||"My Restaurant"),String(data.phone||""),String(data.address||""),String(data.receiptFooter||"Thank you. Please come again."),Math.max(0,Number(data.taxRate)||0),Math.max(0,Number(data.serviceRate)||0)]);
+    return json({ok:true,restaurant:r.rows[0]});
+  }
+  return fail("Endpoint not found.",404);
+}
+
+async function patchHandler(request: NextRequest, path: string[]) {
+  const auth=await requireAuth(request);
+  const data=await body(request);
+  if (path[0]==="items" && path[1]) {
+    if (!allowed(auth,["owner","manager","kitchen","waiter"])) return fail("Not allowed.",403);
+    const status=String(data.status||"");
+    if (!["pending","cooking","ready","served"].includes(status)) return fail("Invalid kitchen status.");
+    const r=await query("UPDATE restora_order_items i SET status=$3 FROM restora_orders o WHERE i.id=$1 AND o.id=i.order_id AND o.restaurant_id=$2 AND (o.closed_at IS NULL) RETURNING i.id,i.status",[path[1],auth.restaurantId,status]);
+    if (!r.rowCount) return fail("Order item not found.",404);
+    await audit(auth,"item_status_changed","order_item",path[1],{status});
+    return json({ok:true,item:r.rows[0]});
+  }
+  if (path[0]==="products" && path[1]) {
+    if (!allowed(auth,["owner","manager"])) return fail("Not allowed.",403);
+    const r=await query("UPDATE restora_products SET available=COALESCE($3,available),stock_qty=COALESCE($4,stock_qty),price=COALESCE($5,price) WHERE id=$1 AND restaurant_id=$2 RETURNING *",[path[1],auth.restaurantId,typeof data.available==="boolean"?data.available:null,data.stockQty===undefined?null:Math.max(0,Number(data.stockQty)),data.price===undefined?null:Number(data.price)]);
+    if (!r.rowCount) return fail("Product not found.",404);
+    return json({ok:true,product:r.rows[0]});
+  }
+  return fail("Endpoint not found.",404);
+}
+
+export async function GET(request: NextRequest, context: { params: Promise<{ path?: string[] }> }) {
+  try { await initSchema(); return await getHandler(request,(await context.params).path||[]); }
+  catch (error) { const e=error as Error & {status?:number}; return json({error:e.message||"Server error",needsDatabase:(e.message||"").includes("DATABASE_URL")},e.status||503); }
+}
+export async function POST(request: NextRequest, context: { params: Promise<{ path?: string[] }> }) {
+  try { await initSchema(); return await postHandler(request,(await context.params).path||[]); }
+  catch (error) { const e=error as Error & {status?:number}; return json({error:e.message||"Server error",needsDatabase:(e.message||"").includes("DATABASE_URL")},e.status||500); }
+}
+export async function PATCH(request: NextRequest, context: { params: Promise<{ path?: string[] }> }) {
+  try { await initSchema(); return await patchHandler(request,(await context.params).path||[]); }
+  catch (error) { const e=error as Error & {status?:number}; return json({error:e.message||"Server error"},e.status||500); }
+}

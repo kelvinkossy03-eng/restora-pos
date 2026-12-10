@@ -1,0 +1,110 @@
+import { Pool, type PoolClient, type QueryResultRow } from "pg";
+import bcrypt from "bcryptjs";
+import { SignJWT, jwtVerify } from "jose";
+
+declare global {
+  // eslint-disable-next-line no-var
+  var restoraPool: Pool | undefined;
+}
+
+const schema = [
+  "CREATE TABLE IF NOT EXISTS restora_restaurants (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text NOT NULL, phone text NOT NULL DEFAULT '', address text NOT NULL DEFAULT '', currency text NOT NULL DEFAULT 'NGN', tax_rate numeric(7,3) NOT NULL DEFAULT 0, service_rate numeric(7,3) NOT NULL DEFAULT 0, receipt_footer text NOT NULL DEFAULT 'Thank you. Please come again.', created_at timestamptz NOT NULL DEFAULT now())",
+  "CREATE TABLE IF NOT EXISTS restora_users (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), restaurant_id uuid NOT NULL REFERENCES restora_restaurants(id) ON DELETE CASCADE, name text NOT NULL, email text, username text NOT NULL, role text NOT NULL CHECK (role IN ('owner','manager','waiter','kitchen','cashier')), password_hash text, pin_hash text, active boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL DEFAULT now())",
+  "CREATE UNIQUE INDEX IF NOT EXISTS restora_users_username_uq ON restora_users(restaurant_id, lower(username))",
+  "CREATE UNIQUE INDEX IF NOT EXISTS restora_users_email_uq ON restora_users(restaurant_id, lower(email)) WHERE email IS NOT NULL",
+  "CREATE TABLE IF NOT EXISTS restora_tables (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), restaurant_id uuid NOT NULL REFERENCES restora_restaurants(id) ON DELETE CASCADE, label text NOT NULL, section text NOT NULL DEFAULT 'Main floor', seats integer NOT NULL DEFAULT 4, sort_order integer NOT NULL DEFAULT 0, active boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL DEFAULT now())",
+  "CREATE TABLE IF NOT EXISTS restora_categories (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), restaurant_id uuid NOT NULL REFERENCES restora_restaurants(id) ON DELETE CASCADE, name text NOT NULL, sort_order integer NOT NULL DEFAULT 0, active boolean NOT NULL DEFAULT true)",
+  "CREATE TABLE IF NOT EXISTS restora_products (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), restaurant_id uuid NOT NULL REFERENCES restora_restaurants(id) ON DELETE CASCADE, category_id uuid REFERENCES restora_categories(id) ON DELETE SET NULL, name text NOT NULL, sku text NOT NULL DEFAULT '', price numeric(12,2) NOT NULL DEFAULT 0 CHECK (price >= 0), station text NOT NULL DEFAULT 'Kitchen', track_stock boolean NOT NULL DEFAULT false, stock_qty numeric(12,2) NOT NULL DEFAULT 0, available boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL DEFAULT now())",
+  "CREATE TABLE IF NOT EXISTS restora_orders (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), restaurant_id uuid NOT NULL REFERENCES restora_restaurants(id) ON DELETE CASCADE, table_id uuid REFERENCES restora_tables(id) ON DELETE SET NULL, order_type text NOT NULL DEFAULT 'dine_in' CHECK (order_type IN ('dine_in','takeaway','delivery')), customer_name text NOT NULL DEFAULT '', note text NOT NULL DEFAULT '', status text NOT NULL DEFAULT 'open', created_by uuid REFERENCES restora_users(id) ON DELETE SET NULL, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(), closed_at timestamptz)",
+  "CREATE TABLE IF NOT EXISTS restora_order_items (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), order_id uuid NOT NULL REFERENCES restora_orders(id) ON DELETE CASCADE, product_id uuid REFERENCES restora_products(id) ON DELETE SET NULL, name text NOT NULL, price numeric(12,2) NOT NULL, qty numeric(10,2) NOT NULL DEFAULT 1 CHECK (qty > 0), note text NOT NULL DEFAULT '', status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','cooking','ready','served')), plate integer NOT NULL DEFAULT 1, paid boolean NOT NULL DEFAULT false, created_at timestamptz NOT NULL DEFAULT now())",
+  "CREATE TABLE IF NOT EXISTS restora_payments (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), restaurant_id uuid NOT NULL REFERENCES restora_restaurants(id) ON DELETE CASCADE, order_id uuid NOT NULL REFERENCES restora_orders(id) ON DELETE RESTRICT, amount numeric(12,2) NOT NULL CHECK (amount >= 0), method text NOT NULL, breakdown jsonb NOT NULL DEFAULT '{}'::jsonb, discount numeric(12,2) NOT NULL DEFAULT 0, tip numeric(12,2) NOT NULL DEFAULT 0, reference text NOT NULL DEFAULT '', created_by uuid REFERENCES restora_users(id) ON DELETE SET NULL, created_at timestamptz NOT NULL DEFAULT now())",
+  "CREATE TABLE IF NOT EXISTS restora_payment_allocations (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), payment_id uuid NOT NULL REFERENCES restora_payments(id) ON DELETE CASCADE, order_item_id uuid NOT NULL REFERENCES restora_order_items(id) ON DELETE RESTRICT, amount numeric(12,2) NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS restora_shifts (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), restaurant_id uuid NOT NULL REFERENCES restora_restaurants(id) ON DELETE CASCADE, opened_by uuid REFERENCES restora_users(id) ON DELETE SET NULL, closed_by uuid REFERENCES restora_users(id) ON DELETE SET NULL, opened_at timestamptz NOT NULL DEFAULT now(), closed_at timestamptz, expected_cash numeric(12,2) NOT NULL DEFAULT 0, counted_cash numeric(12,2) NOT NULL DEFAULT 0, expected_transfer numeric(12,2) NOT NULL DEFAULT 0, counted_transfer numeric(12,2) NOT NULL DEFAULT 0, expected_pos numeric(12,2) NOT NULL DEFAULT 0, counted_pos numeric(12,2) NOT NULL DEFAULT 0, note text NOT NULL DEFAULT '')",
+  "CREATE TABLE IF NOT EXISTS restora_audit_events (id bigserial PRIMARY KEY, restaurant_id uuid NOT NULL REFERENCES restora_restaurants(id) ON DELETE CASCADE, user_id uuid REFERENCES restora_users(id) ON DELETE SET NULL, action text NOT NULL, entity text NOT NULL, entity_id text NOT NULL DEFAULT '', details jsonb NOT NULL DEFAULT '{}'::jsonb, created_at timestamptz NOT NULL DEFAULT now())",
+  "CREATE INDEX IF NOT EXISTS restora_orders_open_idx ON restora_orders(restaurant_id, closed_at, created_at DESC)",
+  "CREATE INDEX IF NOT EXISTS restora_items_order_idx ON restora_order_items(order_id, created_at)",
+  "CREATE INDEX IF NOT EXISTS restora_payments_time_idx ON restora_payments(restaurant_id, created_at DESC)"
+];
+
+export function getPool() {
+  if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is not configured. Connect your Neon PostgreSQL database in Vercel.");
+  if (!global.restoraPool) {
+    global.restoraPool = new Pool({
+      connectionString: process.env.DATABASE_URL,
+      max: 5,
+      idleTimeoutMillis: 10000,
+      connectionTimeoutMillis: 10000,
+      ssl: process.env.DATABASE_URL.includes("localhost") ? undefined : { rejectUnauthorized: false }
+    });
+  }
+  return global.restoraPool;
+}
+
+let schemaPromise: Promise<void> | null = null;
+export async function initSchema() {
+  if (!schemaPromise) {
+    schemaPromise = (async () => {
+      const pool = getPool();
+      for (const statement of schema) await pool.query(statement);
+    })().catch((error) => {
+      schemaPromise = null;
+      throw error;
+    });
+  }
+  return schemaPromise;
+}
+
+export async function query<T extends QueryResultRow = QueryResultRow>(text: string, values: unknown[] = []) {
+  return getPool().query<T>(text, values);
+}
+
+export async function transaction<T>(fn: (client: PoolClient) => Promise<T>) {
+  const client = await getPool().connect();
+  try {
+    await client.query("BEGIN");
+    const result = await fn(client);
+    await client.query("COMMIT");
+    return result;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+const secret = () => {
+  const value = process.env.AUTH_SECRET;
+  if (!value || value.length < 32) throw new Error("AUTH_SECRET must contain at least 32 characters.");
+  return new TextEncoder().encode(value);
+};
+
+export async function issueSession(user: { id: string; restaurant_id: string; role: string; name: string }) {
+  return new SignJWT({ restaurantId: user.restaurant_id, role: user.role, name: user.name })
+    .setProtectedHeader({ alg: "HS256" })
+    .setSubject(user.id)
+    .setIssuedAt()
+    .setExpirationTime("12h")
+    .sign(secret());
+}
+
+export async function readSession(request: Request) {
+  const cookie = request.headers.get("cookie") || "";
+  const entry = cookie.split(";").map((part) => part.trim()).find((part) => part.startsWith("restora_session="));
+  if (!entry) return null;
+  try {
+    const token = decodeURIComponent(entry.slice("restora_session=".length));
+    const { payload } = await jwtVerify(token, secret(), { algorithms: ["HS256"] });
+    if (!payload.sub || typeof payload.restaurantId !== "string" || typeof payload.role !== "string") return null;
+    return { id: payload.sub, restaurantId: payload.restaurantId, role: payload.role, name: String(payload.name || "Staff") };
+  } catch {
+    return null;
+  }
+}
+
+export function sessionCookie(token: string, clear = false) {
+  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+  return "restora_session=" + (clear ? "" : encodeURIComponent(token)) + "; Path=/; HttpOnly; SameSite=Lax; Max-Age=" + (clear ? "0" : "43200") + secure;
+}
+export const hashSecret = (value: string) => bcrypt.hash(value, 12);
+export const compareSecret = (value: string, hash: string) => bcrypt.compare(value, hash);
