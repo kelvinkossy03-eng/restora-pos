@@ -251,7 +251,7 @@ async function patchHandler(request: NextRequest, path: string[]) {
     if (existing.role==="manager" && auth.role!=="owner") return fail("Only the Director can change a Manager.",403);
     const active=typeof data.active==="boolean"?data.active:null;
     const pin= data.pin===undefined ? null : String(data.pin);
-    if (pin!==null && !/^\\d{4,6}$/.test(pin)) return fail("PIN must contain 4 to 6 digits.");
+    if (pin!==null && !/^\d{4,6}$/.test(pin)) return fail("PIN must contain 4 to 6 digits.");
     const pinHash=pin===null?null:await hashSecret(pin);
     const r=await query("UPDATE restora_users SET role=$3,active=COALESCE($4,active),pin_hash=COALESCE($5,pin_hash) WHERE id=$1 AND restaurant_id=$2 RETURNING id,name,username,role,active",[path[1],auth.restaurantId,nextRole,active,pinHash]);
     await audit(auth,"staff_permissions_updated","user",path[1],{role:nextRole,active});
