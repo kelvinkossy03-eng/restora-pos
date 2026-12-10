@@ -85,6 +85,7 @@ export default function Home(){
   },[session]);
 
   useEffect(()=>{loadBootstrap();if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js").catch(()=>{});},[loadBootstrap]);
+  useEffect(()=>{const tap=(event:PointerEvent)=>{const target=event.target as HTMLElement|null;if(target?.closest("button,a,[role=button]")&&"vibrate" in navigator)navigator.vibrate?.(7)};document.addEventListener("pointerdown",tap,{passive:true});return()=>document.removeEventListener("pointerdown",tap)},[]);
   useEffect(()=>{if(!session)return;const timer=window.setInterval(refresh,5000);return()=>window.clearInterval(timer)},[session,refresh]);
   useEffect(()=>{if(!notice)return;const timer=window.setTimeout(()=>setNotice(""),2800);return()=>window.clearTimeout(timer)},[notice]);
 
