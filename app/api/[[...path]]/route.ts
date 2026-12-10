@@ -239,6 +239,24 @@ async function patchHandler(request: NextRequest, path: string[]) {
     await audit(auth,"item_status_changed","order_item",path[1],{status});
     return json({ok:true,item:r.rows[0]});
   }
+  if (path[0]==="staff" && path[1]) {
+    if (!allowed(auth,["owner","manager"])) return fail("Not allowed.",403);
+    const current=await query("SELECT id,role FROM restora_users WHERE id=$1 AND restaurant_id=$2",[path[1],auth.restaurantId]);
+    if (!current.rowCount) return fail("Staff member not found.",404);
+    const existing=current.rows[0];
+    if (existing.role==="owner") return fail("The Director account cannot be changed here.",403);
+    const nextRole=data.role===undefined?existing.role:String(data.role);
+    if (!["manager","waiter","kitchen","cashier"].includes(nextRole)) return fail("Choose a valid staff role.");
+    if (nextRole==="manager" && auth.role!=="owner") return fail("Only the Director can appoint a Manager.",403);
+    if (existing.role==="manager" && auth.role!=="owner") return fail("Only the Director can change a Manager.",403);
+    const active=typeof data.active==="boolean"?data.active:null;
+    const pin= data.pin===undefined ? null : String(data.pin);
+    if (pin!==null && !/^\\d{4,6}$/.test(pin)) return fail("PIN must contain 4 to 6 digits.");
+    const pinHash=pin===null?null:await hashSecret(pin);
+    const r=await query("UPDATE restora_users SET role=$3,active=COALESCE($4,active),pin_hash=COALESCE($5,pin_hash) WHERE id=$1 AND restaurant_id=$2 RETURNING id,name,username,role,active",[path[1],auth.restaurantId,nextRole,active,pinHash]);
+    await audit(auth,"staff_permissions_updated","user",path[1],{role:nextRole,active});
+    return json({ok:true,user:r.rows[0]});
+  }
   if (path[0]==="products" && path[1]) {
     if (!allowed(auth,["owner","manager"])) return fail("Not allowed.",403);
     const r=await query("UPDATE restora_products SET available=COALESCE($3,available),stock_qty=COALESCE($4,stock_qty),price=COALESCE($5,price) WHERE id=$1 AND restaurant_id=$2 RETURNING *",[path[1],auth.restaurantId,typeof data.available==="boolean"?data.available:null,data.stockQty===undefined?null:Math.max(0,Number(data.stockQty)),data.price===undefined?null:Number(data.price)]);
