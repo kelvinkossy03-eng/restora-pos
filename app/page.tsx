@@ -104,11 +104,11 @@ export default function Home(){
   const selectedProducts=products.filter(p=>p.available&&(!category||category==="all"||p.category_id===category)&&p.name.toLowerCase().includes(queryText.toLowerCase()));
   const canManage=["owner","manager"].includes(role);
   const nav: Array<{id:Tab;label:string;icon:any;roles:string[]}>=[
-    {id:"pos",label:"Orders",icon:ShoppingBag,roles:["owner","manager","waiter"]},
-    {id:"kitchen",label:"Kitchen",icon:ChefHat,roles:["owner","manager","waiter","kitchen"]},
-    {id:"cashier",label:"Cashier",icon:Wallet,roles:["owner","manager","cashier"]},
-    {id:"reports",label:"Reports",icon:BarChart3,roles:["owner","manager","cashier"]},
-    {id:"manage",label:"Manage",icon:Settings,roles:["owner","manager"]}
+    {id:"pos" as Tab,label:"Orders",icon:ShoppingBag,roles:["owner","manager","waiter"]},
+    {id:"kitchen" as Tab,label:"Kitchen",icon:ChefHat,roles:["owner","manager","waiter","kitchen"]},
+    {id:"cashier" as Tab,label:"Cashier",icon:Wallet,roles:["owner","manager","cashier"]},
+    {id:"reports" as Tab,label:"Reports",icon:BarChart3,roles:["owner","manager","cashier"]},
+    {id:"manage" as Tab,label:"Manage",icon:Settings,roles:["owner","manager"]}
   ].filter(item=>item.roles.includes(role));
 
   const notify=(message:string)=>setNotice(message);
