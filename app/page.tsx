@@ -106,7 +106,7 @@ export default function Home(){
 
   const role=String(session?.role||"");
   const restaurant=data?.restaurant||{};
-  const formatMoney=(value:number|string|undefined)=>formatMoney(value,String(restaurant.currency||"NGN"));
+  const formatMoney=(value:number|string|undefined)=>money(value,String(restaurant.currency||"NGN"));
   const businessType=String(restaurant.business_type||"restaurant");
   const isRestaurant=businessType==="restaurant";
   const hasTableService=isRestaurant&&restaurant.has_tables===true;
