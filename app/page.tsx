@@ -204,19 +204,71 @@ export default function Home(){
     }catch(e){setError(e instanceof Error?e.message:"Payment could not be recorded.");}
     finally{setBusy(false)}
   };
+  const openProductForm=(product?:Product)=>{
+    setEditingProductId(product?.id||null);
+    setNewProduct(product?{name:product.name,sku:String((product as AnyRow).sku||""),price:String(product.price),categoryId:product.category_id||"",station:product.station||"General",trackStock:!!product.track_stock,stockQty:String(product.stock_qty||0)}:{name:"",sku:"",price:"",categoryId:"",station:isRestaurant?"Kitchen":"General",trackStock:!isRestaurant,stockQty:"0"});
+    setModal("product");
+  };
   const addProduct=async()=>{
-    setBusy(true);
-    try{await api("menu/products",{method:"POST",body:JSON.stringify(newProduct)});setModal(null);setNewProduct({name:"",price:"",categoryId:"",station:"Kitchen",trackStock:false,stockQty:"0"});await refresh();notify("Menu item added.");}
-    catch(e){setError(e instanceof Error?e.message:"Could not add menu item.");}
+    setBusy(true);setError("");
+    try{
+      const payload={...newProduct,price:Number(newProduct.price),stockQty:Number(newProduct.stockQty)};
+      await api(editingProductId?"products/"+editingProductId:"menu/products",{method:editingProductId?"PATCH":"POST",body:JSON.stringify(payload)});
+      setModal(null);setEditingProductId(null);await refresh();notify(editingProductId?productLabel+" updated.":productLabel+" added.");
+    }catch(e){setError(e instanceof Error?e.message:"Could not save product.");}
     finally{setBusy(false)}
   };
-  const addCategory=async()=>{
-    const name=window.prompt("Category name");if(!name)return;
-    try{await api("menu/categories",{method:"POST",body:JSON.stringify({name})});await refresh();notify("Category created.");}catch(e){setError(e instanceof Error?e.message:"Could not create category.")}
+  const archiveProduct=async(id:string)=>{
+    if(!window.confirm("Remove this product from active sales? Historical sales will be preserved."))return;
+    try{await api("products/"+id,{method:"DELETE"});await refresh();notify("Product archived.");}
+    catch(e){setError(e instanceof Error?e.message:"Could not remove product.");}
   };
-  const addTable=async()=>{
-    const label=window.prompt("Table name, e.g. Table 9");if(!label)return;
-    try{await api("tables",{method:"POST",body:JSON.stringify({label})});await refresh();notify("Table added.");}catch(e){setError(e instanceof Error?e.message:"Could not add table.")}
+  const openCategoryForm=(categoryRow?:AnyRow)=>{
+    setEditingCategoryId(categoryRow?.id||null);setCategoryForm({name:categoryRow?.name||""});setModal("category");
+  };
+  const saveCategory=async()=>{
+    setBusy(true);setError("");
+    try{
+      await api(editingCategoryId?"categories/"+editingCategoryId:"menu/categories",{method:editingCategoryId?"PATCH":"POST",body:JSON.stringify(categoryForm)});
+      setModal(null);setEditingCategoryId(null);setCategoryForm({name:""});await refresh();notify(editingCategoryId?"Category updated.":"Category added.");
+    }catch(e){setError(e instanceof Error?e.message:"Could not save category.");}
+    finally{setBusy(false)}
+  };
+  const archiveCategory=async(id:string)=>{
+    if(!window.confirm("Archive this category? Products will remain in your catalogue as uncategorised."))return;
+    try{await api("categories/"+id,{method:"DELETE"});await refresh();notify("Category archived.");}
+    catch(e){setError(e instanceof Error?e.message:"Could not archive category.");}
+  };
+  const openTableForm=(table?:AnyRow)=>{
+    setEditingTableId(table?.id||null);setTableForm({label:table?.label||"",section:table?.section||"Main floor",seats:String(table?.seats||4)});setModal("table");
+  };
+  const saveTable=async()=>{
+    setBusy(true);setError("");
+    try{
+      await api(editingTableId?"tables/"+editingTableId:"tables",{method:editingTableId?"PATCH":"POST",body:JSON.stringify({...tableForm,seats:Number(tableForm.seats)})});
+      setModal(null);setEditingTableId(null);setTableForm({label:"",section:"Main floor",seats:"4"});await refresh();notify(editingTableId?"Table updated.":"Table added.");
+    }catch(e){setError(e instanceof Error?e.message:"Could not save table.");}
+    finally{setBusy(false)}
+  };
+  const archiveTable=async(id:string)=>{
+    if(!window.confirm("Remove this table from your floor plan? Tables with open orders cannot be removed."))return;
+    try{await api("tables/"+id,{method:"DELETE"});await refresh();notify("Table removed from the floor plan.");}
+    catch(e){setError(e instanceof Error?e.message:"Could not remove table.");}
+  };
+  const openSettings=()=>{
+    setSettingsForm({name:restaurant.name||"",phone:restaurant.phone||"",address:restaurant.address||"",receiptFooter:restaurant.receipt_footer||"",taxRate:String(restaurant.tax_rate||0),serviceRate:String(restaurant.service_rate||0),currency:restaurant.currency||"NGN",businessType:businessType,hasTables:!!restaurant.has_tables,lowStockThreshold:String(restaurant.low_stock_threshold??5)});
+    setModal("settings");
+  };
+  const saveSettings=async()=>{
+    setBusy(true);setError("");
+    try{
+      await api("settings",{method:"POST",body:JSON.stringify(settingsForm)});
+      setModal(null);await refresh();notify("Business settings saved.");
+    }catch(e){setError(e instanceof Error?e.message:"Could not save business settings.");}
+    finally{setBusy(false)}
+  };
+  const openStaffForm=(user?:AnyRow)=>{
+    setEditingStaffId(user?.id||null);setNewStaff({name:user?.name||"",username:user?.username||"",role:user?.role||(isRestaurant?"waiter":"cashier"),pin:""});setModal("staff");
   };
   const updateStaff=async(id:string,changes:AnyRow)=>{
     setBusy(true);
@@ -225,9 +277,17 @@ export default function Home(){
     finally{setBusy(false)}
   };
   const addStaff=async()=>{
-    setBusy(true);
-    try{await api("staff",{method:"POST",body:JSON.stringify(newStaff)});setModal(null);setNewStaff({name:"",username:"",role:"waiter",pin:""});await refresh();notify("Staff account created.");}
-    catch(e){setError(e instanceof Error?e.message:"Could not create staff user.")}
+    setBusy(true);setError("");
+    try{
+      if(editingStaffId){
+        const payload:AnyRow={name:newStaff.name,username:newStaff.username,role:newStaff.role};
+        if(newStaff.pin)payload.pin=newStaff.pin;
+        await api("staff/"+editingStaffId,{method:"PATCH",body:JSON.stringify(payload)});
+      }else{
+        await api("staff",{method:"POST",body:JSON.stringify(newStaff)});
+      }
+      setModal(null);setEditingStaffId(null);setNewStaff({name:"",username:"",role:isRestaurant?"waiter":"cashier",pin:""});await refresh();notify(editingStaffId?"Staff account updated.":"Staff account created.");
+    }catch(e){setError(e instanceof Error?e.message:"Could not save staff account.");}
     finally{setBusy(false)}
   };
   const closeShift=async()=>{
