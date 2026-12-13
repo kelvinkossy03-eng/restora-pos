@@ -660,3 +660,19 @@ body{position:relative!important;touch-action:pan-y!important;-webkit-overflow-s
  .floor-table-detail{font-size:7px}
  .mobile-nav{left:8px;right:8px}
 }
+
+
+/* Operational detail polish */
+.cashier-search{width:100%;max-width:100%;margin:0 0 13px}
+.cashier-search input{font-size:13px!important}
+.menu-product{position:relative;overflow:hidden}
+.menu-product.in-basket{border-color:#6b9ed9;background:linear-gradient(145deg,#203a5b,#172a43);box-shadow:inset 0 0 0 1px #8fc0ff30}
+.menu-product em{display:flex;align-items:center;min-height:20px}
+.product-qty{position:absolute;right:8px;top:8px;min-width:21px;height:21px;display:grid;place-items:center;border-radius:8px;background:#8fc0ff;color:#0b1728;font-size:10px;font-style:normal;font-weight:900}
+.cart-panel{position:sticky;bottom:0;z-index:4;box-shadow:0 -12px 30px #050b16aa}
+.floor-table:focus-visible,.floor-filters button:focus-visible,.mobile-nav button:focus-visible{outline:2px solid #9bc9ff;outline-offset:3px}
+@media(max-width:760px){
+ .cashier-search{max-width:100%;margin-bottom:11px}
+ .cart-panel{bottom:-1px;background:#111e30f7;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
+ .product-qty{right:7px;top:7px}
+}
