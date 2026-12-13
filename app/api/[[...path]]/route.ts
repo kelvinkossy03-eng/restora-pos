@@ -11,7 +11,11 @@ const body = async (request: Request) => request.json().catch(() => ({}));
 const fail = (message: string, status = 400) => json({ error: message }, status);
 const allowed = (auth: Auth, roles: string[]) => roles.includes(auth.role);
 const audit = async (auth: Auth, action: string, entity: string, entityId = "", details: unknown = {}) => {
-  await query("INSERT INTO restora_audit_events (restaurant_id,user_id,action,entity,entity_id,details) VALUES ($1,$2,$3,$4,$5,$6)", [auth.restaurantId, auth.id, action, entity, entityId, JSON.stringify(details)]);
+  try {
+    await query("INSERT INTO restora_audit_events (restaurant_id,user_id,action,entity,entity_id,details) VALUES ($1,$2,$3,$4,$5,$6)", [auth.restaurantId, auth.id, action, entity, entityId, JSON.stringify(details)]);
+  } catch (error) {
+    console.error("Restora audit write failed after the business action completed.", error);
+  }
 };
 
 async function requireAuth(request: Request, roles?: string[]) {
