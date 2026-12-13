@@ -249,7 +249,7 @@ async function postHandler(request: NextRequest, path: string[]) {
       const service=Math.round(taxableBase*serviceRate)/100;
       const due = Math.round((taxableBase+tax+service+tip)*100)/100;
       if (Math.abs(tendered-due) > 0.009) throw Object.assign(new Error("Payment must equal the selected items' total after discount, tax, service charge and tip. Amount due: "+due),{status:400});
-      const payment = await client.query("INSERT INTO restora_payments (restaurant_id,order_id,amount,method,breakdown,discount,tip,tax_amount,service_amount,reference,created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id", [auth.restaurantId,data.orderId,due,Object.entries(breakdown).filter((entry)=>entry[1]>0).map((entry)=>entry[0]).join("+"),JSON.stringify(breakdown),discount,tip,tax,service,String(data.reference||""),auth.id]);
+      const payment = await client.query("INSERT INTO restora_payments (restaurant_id,order_id,amount,method,breakdown,discount,tip,tax_amount,service_amount,reference,created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id,created_at", [auth.restaurantId,data.orderId,due,Object.entries(breakdown).filter((entry)=>entry[1]>0).map((entry)=>entry[0]).join("+"),JSON.stringify(breakdown),discount,tip,tax,service,String(data.reference||""),auth.id]);
       let allocated=0;
       for (let index=0;index<found.rows.length;index++) {
         const item=found.rows[index];
@@ -264,7 +264,7 @@ async function postHandler(request: NextRequest, path: string[]) {
         }
       }
       await client.query("UPDATE restora_orders SET closed_at=CASE WHEN NOT EXISTS (SELECT 1 FROM restora_order_items WHERE order_id=$1 AND paid=false) THEN now() ELSE closed_at END,updated_at=now() WHERE id=$1",[data.orderId]);
-      return { id:payment.rows[0].id,subtotal,discount,tip,tax,service,due,breakdown };
+      return { id:payment.rows[0].id,createdAt:payment.rows[0].created_at,subtotal,discount,tip,tax,service,due,breakdown };
     });
     await audit(auth,"payment_collected","payment",result.id,{orderId:data.orderId,amount:result.due,breakdown});
     return json({ok:true,payment:result},201);
