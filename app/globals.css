@@ -1798,3 +1798,31 @@ input,select,textarea{font-size:13px!important;min-height:44px;padding:0 12px}
  .shift-status-banner small{font-size:8px}
  .shift-status-banner .btn{padding:0 9px;font-size:8px}
 }
+
+
+/* Restora visual system: graphite, midnight navy and cobalt. */
+:root{--bg:#080e19;--panel:#101a2a;--panel-2:#16243a;--line:#283b56;--ink:#f3f6fc;--muted:#9aa9bf;--green:#79aaff;--green-2:#326fd1;--blue:#79aaff;color-scheme:dark}
+.sidebar{background:#080e18;border-right-color:#1e3048}
+.nav-brand span,.mobile-brand span{color:#8bb5ff}
+.nav-label{color:#7489a6}
+.side-link{color:#a5b2c7}
+.side-link:hover{background:#15243a}
+.side-link.active{background:#172d4b;color:#a8c8ff;box-shadow:inset 3px 0 #6da2ff}
+.brand-mark{background:linear-gradient(145deg,#1a3761,#101f38);border-color:#345b91}
+.brand-mark span{color:#e5efff}
+.connection i,.live-pill i{background:#71a6ff;box-shadow:0 0 12px #71a6ff88}
+.avatar{background:#234675;color:#dceaff}
+.user-chip{background:#111d30;border-color:#293e5e}
+.btn.primary,.entry-single-content .entry-submit{background:#79aaff!important;color:#081426!important}
+.mobile-nav button.active{color:#a8c8ff}
+.receipt-reference{font-size:9px;letter-spacing:.13em;text-align:center;padding:8px 0;border-bottom:1px dashed #bfc8bf;color:#46556a;font-weight:800}
+@media print{
+ @page{size:80mm auto;margin:2mm}
+ body{width:76mm!important;background:#fff!important}
+ .modal:has(.receipt){width:76mm!important;max-width:76mm!important;padding:0!important}
+ .receipt{width:76mm!important;max-width:76mm!important;padding:2mm!important;box-shadow:none!important}
+ .receipt-brand{align-items:flex-start}
+ .receipt-brand>div{min-width:0}
+ .receipt-brand small{display:block;overflow-wrap:anywhere}
+ .receipt-line{break-inside:avoid}
+}
