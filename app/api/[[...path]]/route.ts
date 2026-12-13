@@ -178,7 +178,7 @@ async function postHandler(request: NextRequest, path: string[]) {
       for (const item of items) {
         const product = await client.query("SELECT p.id,p.name,p.price,p.available,p.track_stock,p.stock_qty,p.expires_on,(p.expires_on IS NOT NULL AND p.expires_on < (now() AT TIME ZONE 'Africa/Lagos')::date) AS expired,COALESCE((SELECT sum(i.qty) FROM restora_order_items i JOIN restora_orders o ON o.id=i.order_id WHERE i.product_id=p.id AND o.restaurant_id=$2 AND o.closed_at IS NULL AND i.paid=false),0) AS reserved_qty FROM restora_products p WHERE p.id=$1 AND p.restaurant_id=$2 FOR UPDATE OF p", [item.productId,auth.restaurantId]);
         if (!product.rowCount || !product.rows[0].available) throw Object.assign(new Error("One of the selected items is no longer available."),{status:409});
-          if(product.rows[0].expired)throw Object.assign(new Error(product.rows[0].name+" is past its expiry date and cannot be sold."),{status:409});
+  
         if(product.rows[0].expired)throw Object.assign(new Error(product.rows[0].name+" is past its expiry date and cannot be sold."),{status:409});
         const requestedQty=Math.max(1,Number(item.qty)||1);
         if(product.rows[0].track_stock&&Number(product.rows[0].stock_qty)-Number(product.rows[0].reserved_qty)<requestedQty)throw Object.assign(new Error(product.rows[0].name+" does not have enough available stock."),{status:409});
@@ -209,10 +209,11 @@ async function postHandler(request: NextRequest, path: string[]) {
       const order = await client.query("SELECT id FROM restora_orders WHERE id=$1 AND restaurant_id=$2 AND closed_at IS NULL FOR UPDATE", [path[1],auth.restaurantId]);
       if (!order.rowCount) throw Object.assign(new Error("This order is already closed or does not exist."),{status:409});
       for (const item of items) {
-        const product = await client.query("SELECT p.id,p.name,p.price,p.available,p.track_stock,p.stock_qty,COALESCE((SELECT sum(i.qty) FROM restora_order_items i JOIN restora_orders o ON o.id=i.order_id WHERE i.product_id=p.id AND o.restaurant_id=$2 AND o.closed_at IS NULL AND i.paid=false),0) AS reserved_qty FROM restora_products p WHERE p.id=$1 AND p.restaurant_id=$2 FOR UPDATE OF p", [item.productId,auth.restaurantId]);
-        if (!product.rowCount || !product.rows[0].available) throw new Error("One of the selected items is no longer available.");
+        const product = await client.query("SELECT p.id,p.name,p.price,p.available,p.track_stock,p.stock_qty,p.expires_on,(p.expires_on IS NOT NULL AND p.expires_on < (now() AT TIME ZONE 'Africa/Lagos')::date) AS expired,COALESCE((SELECT sum(i.qty) FROM restora_order_items i JOIN restora_orders o ON o.id=i.order_id WHERE i.product_id=p.id AND o.restaurant_id=$2 AND o.closed_at IS NULL AND i.paid=false),0) AS reserved_qty FROM restora_products p WHERE p.id=$1 AND p.restaurant_id=$2 FOR UPDATE OF p", [item.productId,auth.restaurantId]);
+        if (!product.rowCount || !product.rows[0].available) throw Object.assign(new Error("One of the selected items is no longer available."),{status:409});
+        if(product.rows[0].expired)throw Object.assign(new Error(product.rows[0].name+" is past its expiry date and cannot be sold."),{status:409});
         const requestedQty=Math.max(1,Number(item.qty)||1);
-        if(product.rows[0].track_stock&&Number(product.rows[0].stock_qty)-Number(product.rows[0].reserved_qty)<requestedQty)throw new Error(product.rows[0].name+" does not have enough available stock.");
+        if(product.rows[0].track_stock&&Number(product.rows[0].stock_qty)-Number(product.rows[0].reserved_qty)<requestedQty)throw Object.assign(new Error(product.rows[0].name+" does not have enough available stock."),{status:409});
         await client.query("INSERT INTO restora_order_items (order_id,product_id,name,price,qty,note,plate,status) VALUES ($1,$2,$3,$4,$5,$6,$7,'pending')", [path[1],product.rows[0].id,product.rows[0].name,product.rows[0].price,requestedQty,String(item.note||""),Math.max(1,Number(item.plate)||1)]);
       }
       await client.query("UPDATE restora_orders SET note=CASE WHEN $2='' THEN note ELSE $2 END,updated_at=now() WHERE id=$1", [path[1],String(data.note||"")]);
