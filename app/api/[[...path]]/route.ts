@@ -224,7 +224,7 @@ async function postHandler(request: NextRequest, path: string[]) {
       const tax=Math.round(taxableBase*taxRate)/100;
       const service=Math.round(taxableBase*serviceRate)/100;
       const due = Math.round((taxableBase+tax+service+tip)*100)/100;
-      if (Math.abs(tendered-due) > 0.01) throw Object.assign(new Error("Payment must equal the selected items' total after discount, tax, service charge and tip. Amount due: "+due),{status:400});
+      if (Math.abs(tendered-due) > 0.009) throw Object.assign(new Error("Payment must equal the selected items' total after discount, tax, service charge and tip. Amount due: "+due),{status:400});
       const payment = await client.query("INSERT INTO restora_payments (restaurant_id,order_id,amount,method,breakdown,discount,tip,tax_amount,service_amount,reference,created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id", [auth.restaurantId,data.orderId,due,Object.entries(breakdown).filter((entry)=>entry[1]>0).map((entry)=>entry[0]).join("+"),JSON.stringify(breakdown),discount,tip,tax,service,String(data.reference||""),auth.id]);
       let allocated=0;
       for (let index=0;index<found.rows.length;index++) {
