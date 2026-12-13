@@ -1,7 +1,7 @@
 {
   "name": "Restora POS",
   "short_name": "Restora POS",
-  "description": "Sales, stock, team and operations for restaurants, pharmacies and retail businesses.",
+  "description": "Service in rhythm. Orders, sales, stock and team operations in one workspace.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
