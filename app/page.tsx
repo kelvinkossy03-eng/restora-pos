@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  Activity, AlertTriangle, ArrowDownRight, ArrowLeft, ArrowRight, BarChart3, Bell, Check, ChefHat,
+  Activity, AlertTriangle, ArrowDownRight, ArrowLeft, ArrowRight, BarChart3, Bell, Calculator, Check, ChefHat,
   ChevronDown, CircleDollarSign, Clock3, Coffee, CreditCard, LayoutDashboard,
   LogOut, Minus, Package, Pencil, Plus, Printer, RefreshCw, Search, Settings, ShieldCheck, Trash2,
   ShoppingBag, ShoppingCart, Table2, Users, Utensils, Wallet, X, Zap
@@ -10,6 +10,7 @@ import {
 
 type AnyRow = Record<string, any>;
 type Tab = "pos" | "kitchen" | "cashier" | "reports" | "manage";
+type AccessArea = "waiter" | "kitchen" | "cashier" | "management";
 type Product = { id:string; category_id:string|null; name:string; sku?:string; price:string|number; cost_price?:string|number; batch_number?:string; expires_on?:string|null; station:string; track_stock:boolean; stock_qty:string|number; available:boolean };
 type Item = { id:string; productId:string|null; name:string; price:string|number; qty:string|number; note:string; status:string; plate:number; paid:boolean };
 type Order = { id:string; table_id:string|null; table_label:string|null; order_type:string; customer_name:string; note:string; created_at:string; updated_at:string; items:Item[] };
@@ -73,6 +74,7 @@ export default function Home(){
   const [setup,setSetup]=useState({restaurantName:"",businessType:"restaurant",hasTables:false,ownerName:"",username:"",password:"",email:"",phone:"",address:""});
   const [login,setLogin]=useState({username:"",secret:"",method:"password"});
   const [showSignup,setShowSignup]=useState(false);
+  const [entryRole,setEntryRole]=useState<AccessArea|null>(null);
   const [editingOrderId,setEditingOrderId]=useState<string|null>(null);
   const [shiftCounts,setShiftCounts]=useState({cash:"0",transfer:"0",pos:"0",note:""});
   const [theme,setTheme]=useState("dark");
@@ -153,13 +155,18 @@ export default function Home(){
   const logout=async()=>{try{await api("auth/logout",{method:"POST",body:"{}"})}catch{}setSession(null);setData(null);setTab("pos");setCart([]);};
   const signIn=async()=>{
     setBusy(true);setError("");
-    try{const r=await api("auth/login",{method:"POST",body:JSON.stringify(login)});setSession(r.user);setData(await api("snapshot"));notify("Welcome back, "+r.user.name);}
+    try{
+      const r=await api("auth/login",{method:"POST",body:JSON.stringify(login)});
+      const allowed:Record<AccessArea,string[]>={waiter:["waiter"],kitchen:["kitchen"],cashier:["cashier"],management:["owner","admin","manager"]};
+      if(entryRole&&!allowed[entryRole].includes(String(r.user.role))){await api("auth/logout",{method:"POST",body:"{}"});throw new Error("This account does not have access to the "+(entryRole==="management"?"management":entryRole)+" area. Choose the correct area or ask your Director.");}
+      setSession(r.user);setData(await api("snapshot"));notify("Welcome back, "+r.user.name);
+    }
     catch(e){setError(e instanceof Error?e.message:"Sign-in failed.");}
     finally{setBusy(false)}
   };
   const createRestaurant=async()=>{
     setBusy(true);setError("");
-    try{const r=await api("setup",{method:"POST",body:JSON.stringify(setup)});setSession(r.user);setNeedsSetup(false);setData(await api("snapshot"));notify("Restaurant workspace created.");}
+    try{const r=await api("setup",{method:"POST",body:JSON.stringify(setup)});setSession(r.user);setNeedsSetup(false);setData(await api("snapshot"));notify("Business workspace created.");}
     catch(e){setError(e instanceof Error?e.message:"Setup failed.");}
     finally{setBusy(false)}
   };
@@ -318,7 +325,7 @@ export default function Home(){
   }
 
   if(needsSetup||showSignup){
-    return <main className="auth-shell"><div className="auth-brand"><BrandMark/><span>RESTORA <b>BUSINESS</b></span></div><section className="auth-card wide-auth"><span className="eyebrow">NEW BUSINESS · GET STARTED</span><h1>Set up your business workspace.</h1><p className="muted">Choose the kind of business you run. Restora will create a separate workspace for your products, stock, staff, sales and reports. You can change these settings later.</p><div className="form-grid">
+    return <main className="auth-shell"><div className="auth-brand"><BrandMark/><span>RESTORA <b>BUSINESS</b></span></div><section className="auth-card wide-auth"><span className="eyebrow">NEW BUSINESS · GET STARTED</span><h1>Set up your business workspace.</h1><p className="muted">Choose the kind of business you run. Restora creates a private workspace for your products, stock, team, sales and reports. You can change these settings later.</p><div className="form-grid">
       <label>Business name<input value={setup.restaurantName} onChange={e=>setSetup({...setup,restaurantName:e.target.value})} placeholder="e.g. Village Kitchen or Kosi Pharmacy"/></label>
       <label>Business type<select value={setup.businessType} onChange={e=>setSetup({...setup,businessType:e.target.value,hasTables:e.target.value==="restaurant"?setup.hasTables:false})}><option value="restaurant">Restaurant / food service</option><option value="pharmacy">Pharmacy</option><option value="retail">Retail store</option><option value="supermarket">Supermarket / mini-mart</option><option value="other">Other business</option></select></label>
       <label>Your full name<input value={setup.ownerName} onChange={e=>setSetup({...setup,ownerName:e.target.value})} placeholder="Owner / Director name"/></label>
@@ -332,7 +339,59 @@ export default function Home(){
   }
 
   if(!session){
-    return <main className="auth-shell"><div className="auth-brand"><BrandMark/><span>RESTORA <b>BUSINESS</b></span></div><section className="auth-card"><span className="eyebrow">BUSINESS OPERATIONS</span><h1>Good to see you again.</h1><p className="muted">Sign in to your business workspace.</p><label>Staff username<input autoComplete="username" value={login.username} onChange={e=>setLogin({...login,username:e.target.value})} placeholder="Enter your username"/></label><label>Sign in with<div className="choice-row"><button className={login.method==="password"?"selected":""} onClick={()=>setLogin({...login,method:"password"})}>Password</button><button className={login.method==="pin"?"selected":""} onClick={()=>setLogin({...login,method:"pin"})}>Staff PIN</button></div></label><label>{login.method==="pin"?"4–6 digit PIN":"Password"}<input type={login.method==="pin"?"password":"password"} inputMode={login.method==="pin"?"numeric":"text"} value={login.secret} onChange={e=>setLogin({...login,secret:e.target.value})} placeholder={login.method==="pin"?"Enter staff PIN":"Enter your password"}/></label>{error&&<p className="error-line">{error}</p>}<Button onClick={signIn} disabled={busy||!login.username||!login.secret}>{busy?"Signing in…":"Sign in"} <ArrowRight size={17}/></Button><p className="fine-print">Ask your restaurant owner or manager for your staff username and PIN.</p><button className="text-btn" onClick={()=>{setError("");setShowSignup(true)}}>New restaurant? Register here</button></section></main>;
+    const accessAreas:{id:AccessArea;title:string;description:string;hint:string;icon:typeof Utensils;accent:string}[]=[
+      {id:"waiter",title:"Waiter",description:"Orders & table service",hint:"Service floor",icon:Utensils,accent:"coral"},
+      {id:"kitchen",title:"Kitchen",description:"Preparation & live tickets",hint:"Kitchen display",icon:ChefHat,accent:"amber"},
+      {id:"cashier",title:"Cashier",description:"Billing & payments",hint:"Checkout",icon:Calculator,accent:"mint"},
+      {id:"management",title:"Admin",description:"Team, stock & reports",hint:"Management",icon:Settings,accent:"blue"}
+    ];
+    const activeArea=accessAreas.find(area=>area.id===entryRole);
+    return <main className="entry-shell">
+      <div className="entry-topbar">
+        <div className="entry-brand"><BrandMark/><span>RESTORA <b>POS</b></span></div>
+        <div className="entry-cloud"><i/> CLOUD WORKSPACE</div>
+      </div>
+      <section className="entry-content">
+        {!entryRole?
+          <>
+            <div className="entry-intro">
+              <span className="entry-kicker">ONE WORKSPACE · EVERY SHIFT</span>
+              <h1>Select your area<br/>to begin.</h1>
+              <p>Choose the station you’re signing into. Your workspace and permissions load automatically.</p>
+            </div>
+            <div className="entry-areas">
+              {accessAreas.map(area=>{const Icon=area.icon;return <button type="button" key={area.id} className={"entry-area "+area.accent} onClick={()=>{setEntryRole(area.id);setLogin({...login,method:area.id==="management"?"password":"pin",secret:""});setError("");}}>
+                <span className="entry-area-icon"><Icon size={25}/></span>
+                <span className="entry-area-copy"><b>{area.title}</b><small>{area.description}</small></span>
+                <span className="entry-area-hint">{area.hint}</span>
+                <ArrowRight className="entry-area-arrow" size={20}/>
+              </button>})}
+            </div>
+            <div className="entry-bottom">
+              <div><span className="entry-live-dot"/> Live cloud sync <span className="entry-separator">·</span> Secure staff access</div>
+              <button type="button" className="entry-register" onClick={()=>{setError("");setShowSignup(true)}}>Create a business workspace <ArrowRight size={15}/></button>
+            </div>
+          </>
+          :
+          <div className="entry-login-wrap">
+            <button type="button" className="entry-back" onClick={()=>{setEntryRole(null);setLogin({...login,secret:""});setError("");}}><ArrowLeft size={17}/> All areas</button>
+            <section className="entry-login">
+              <div className={"entry-login-icon "+activeArea?.accent}>{activeArea&&<activeArea.icon size={24}/>}</div>
+              <span className="entry-kicker">SECURE STAFF ACCESS</span>
+              <h1>{activeArea?.title} sign in</h1>
+              <p className="entry-login-copy">{entryRole==="management"?"Use your Director or manager username and password.":"Use the username and private access code assigned by your Director."}</p>
+              <label>Username<input autoComplete="username" value={login.username} onChange={e=>setLogin({...login,username:e.target.value})} placeholder="Enter your username"/></label>
+              {entryRole!=="management"&&<label>Sign in with<div className="choice-row"><button type="button" className={login.method==="pin"?"selected":""} onClick={()=>setLogin({...login,method:"pin",secret:""})}>Staff PIN</button><button type="button" className={login.method==="password"?"selected":""} onClick={()=>setLogin({...login,method:"password",secret:""})}>Password</button></div></label>}
+              <label>{login.method==="pin"?"4–6 digit PIN":"Password"}<input autoComplete={login.method==="pin"?"one-time-code":"current-password"} type="password" inputMode={login.method==="pin"?"numeric":"text"} maxLength={login.method==="pin"?6:undefined} value={login.secret} onChange={e=>setLogin({...login,secret:login.method==="pin"?e.target.value.replace(/\\D/g,"").slice(0,6):e.target.value})} placeholder={login.method==="pin"?"Enter your 4–6 digit PIN":"Enter your password"}/></label>
+              {error&&<p className="error-line">{error}</p>}
+              <Button className="entry-submit" onClick={signIn} disabled={busy||!login.username.trim()||!login.secret.trim()||(login.method==="pin"&&login.secret.length<4)}>{busy?"Signing in…":"Enter workspace"} <ArrowRight size={17}/></Button>
+              <p className="entry-footnote">Access is limited to your assigned role. Contact your Director if you need help.</p>
+            </section>
+            <div className="entry-login-bottom"><span>RESTORA POS</span><span>BUILT FOR THE WORK BEHIND THE COUNTER</span></div>
+          </div>
+        }
+      </section>
+    </main>;
   }
 
   const navContent = <><div className="nav-brand"><BrandMark/><div>RESTORA <span>BUSINESS</span><small>BUSINESS OS</small></div></div><div className="nav-label">WORKSPACE</div>{nav.map(item=>{const Icon=item.icon;return <button key={item.id} className={"side-link "+(tab===item.id?"active":"")} onClick={()=>setTab(item.id)}><Icon size={18}/><span>{item.label}</span>{item.id==="kitchen"&&readyCount>0&&<em>{readyCount}</em>}</button>})}<div className="nav-bottom"><div className="connection"><i></i><span>Cloud workspace connected</span></div><div className="user-chip"><div className="avatar">{String(session.name||"U").slice(0,1).toUpperCase()}</div><div><b>{session.name}</b><small>{roleLabel}</small></div><button title="Sign out" onClick={logout}><LogOut size={17}/></button></div></div></>;
