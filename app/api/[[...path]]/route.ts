@@ -64,7 +64,7 @@ async function getHandler(request: NextRequest, path: string[]) {
     return json(await snapshot(auth));
   }
   if (endpoint === "reports") {
-    if (!allowed(auth, ["owner", "manager", "cashier"])) return fail("Not allowed.", 403);
+    if (!allowed(auth, ["owner", "admin", "manager", "cashier"])) return fail("Not allowed.", 403);
     const totals = await query("SELECT COALESCE(sum(amount),0) AS total,count(*)::int AS transactions,COALESCE(sum((breakdown->>'Cash')::numeric),0) AS cash,COALESCE(sum((breakdown->>'Transfer')::numeric),0) AS transfer,COALESCE(sum((breakdown->>'POS')::numeric),0) AS pos FROM restora_payments WHERE restaurant_id=$1 AND created_at >= now()-interval '30 days'", [auth.restaurantId]);
     const popular = await query("SELECT i.name,sum(i.qty)::numeric AS quantity,sum(i.qty*i.price)::numeric AS revenue FROM restora_order_items i JOIN restora_orders o ON o.id=i.order_id WHERE o.restaurant_id=$1 AND o.created_at >= now()-interval '30 days' GROUP BY i.name ORDER BY quantity DESC LIMIT 8", [auth.restaurantId]);
     return json({ totals: totals.rows[0], popular: popular.rows });
@@ -126,7 +126,7 @@ async function postHandler(request: NextRequest, path: string[]) {
 
   const auth = await requireAuth(request);
   if (endpoint === "orders") {
-    if (!allowed(auth, ["owner","manager","waiter"])) return fail("Not allowed.",403);
+    if (!allowed(auth, ["owner","admin","manager","waiter"])) return fail("Not allowed.",403);
     const items = Array.isArray(data.items) ? data.items : [];
     if (!items.length) return fail("Add at least one menu item.");
     const result = await transaction(async (client) => {
@@ -142,7 +142,7 @@ async function postHandler(request: NextRequest, path: string[]) {
     return json({ ok:true,order:result },201);
   }
   if (path[0] === "orders" && path[1] && path[2] === "items") {
-    if (!allowed(auth, ["owner","manager","waiter"])) return fail("Not allowed.",403);
+    if (!allowed(auth, ["owner","admin","manager","waiter"])) return fail("Not allowed.",403);
     const items = Array.isArray(data.items) ? data.items : [];
     if (!items.length) return fail("Add at least one menu item.");
     const result = await transaction(async (client) => {
@@ -160,7 +160,7 @@ async function postHandler(request: NextRequest, path: string[]) {
     return json({ok:true,order:result},201);
   }
   if (endpoint === "payments") {
-    if (!allowed(auth, ["owner","manager","cashier"])) return fail("Not allowed.",403);
+    if (!allowed(auth, ["owner","admin","manager","cashier"])) return fail("Not allowed.",403);
     const itemIds = Array.isArray(data.itemIds) ? data.itemIds : [];
     const breakdown = { Cash:Math.max(0,Number(data.cash)||0), Transfer:Math.max(0,Number(data.transfer)||0), POS:Math.max(0,Number(data.pos)||0) };
     const tendered = breakdown.Cash + breakdown.Transfer + breakdown.POS;
@@ -221,7 +221,7 @@ async function postHandler(request: NextRequest, path: string[]) {
     return json({ok:true,user:r.rows[0]},201);
   }
   if (endpoint === "shifts/close") {
-    if (!allowed(auth,["owner","manager","cashier"])) return fail("Not allowed.",403);
+    if (!allowed(auth,["owner","admin","manager","cashier"])) return fail("Not allowed.",403);
     const totals=await query("SELECT COALESCE(sum((breakdown->>'Cash')::numeric),0) AS cash,COALESCE(sum((breakdown->>'Transfer')::numeric),0) AS transfer,COALESCE(sum((breakdown->>'POS')::numeric),0) AS pos FROM restora_payments WHERE restaurant_id=$1 AND created_at >= COALESCE((SELECT max(closed_at) FROM restora_shifts WHERE restaurant_id=$1),date_trunc('day',now()))",[auth.restaurantId]);
     const t=totals.rows[0];
     const r=await query("INSERT INTO restora_shifts (restaurant_id,closed_by,closed_at,expected_cash,counted_cash,expected_transfer,counted_transfer,expected_pos,counted_pos,note) VALUES ($1,$2,now(),$3,$4,$5,$6,$7,$8,$9) RETURNING *",[auth.restaurantId,auth.id,t.cash,Number(data.cash)||0,t.transfer,Number(data.transfer)||0,t.pos,Number(data.pos)||0,String(data.note||"")]);
@@ -241,7 +241,7 @@ async function patchHandler(request: NextRequest, path: string[]) {
   const auth=await requireAuth(request);
   const data=await body(request);
   if (path[0]==="items" && path[1]) {
-    if (!allowed(auth,["owner","manager","kitchen","waiter"])) return fail("Not allowed.",403);
+    if (!allowed(auth,["owner","admin","manager","kitchen","waiter"])) return fail("Not allowed.",403);
     const status=String(data.status||"");
     if (!["pending","cooking","ready","served"].includes(status)) return fail("Invalid kitchen status.");
     const r=await query("UPDATE restora_order_items i SET status=$3 FROM restora_orders o WHERE i.id=$1 AND o.id=i.order_id AND o.restaurant_id=$2 AND (o.closed_at IS NULL) RETURNING i.id,i.status",[path[1],auth.restaurantId,status]);
