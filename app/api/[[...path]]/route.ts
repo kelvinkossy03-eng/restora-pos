@@ -254,9 +254,8 @@ async function patchHandler(request: NextRequest, path: string[]) {
     const existing=current.rows[0];
     if (existing.role==="owner") return fail("The Director account cannot be changed here.",403);
     const nextRole=data.role===undefined?existing.role:String(data.role);
-    if (!["manager","waiter","kitchen","cashier"].includes(nextRole)) return fail("Choose a valid staff role.");
-    if (nextRole==="manager" && auth.role!=="owner") return fail("Only the Director can appoint a Manager.",403);
-    if (existing.role==="manager" && auth.role!=="owner") return fail("Only the Director can change a Manager.",403);
+    if (!["admin","manager","waiter","kitchen","cashier"].includes(nextRole)) return fail("Choose a valid staff role.");
+    if ((["manager","admin"].includes(nextRole)||["manager","admin"].includes(existing.role)) && auth.role!=="owner") return fail("Only the Director can manage Admin and Manager accounts.",403);
     const active=typeof data.active==="boolean"?data.active:null;
     const pin= data.pin===undefined ? null : String(data.pin);
     if (pin!==null && !/^\d{4,6}$/.test(pin)) return fail("PIN must contain 4 to 6 digits.");
@@ -266,10 +265,79 @@ async function patchHandler(request: NextRequest, path: string[]) {
     return json({ok:true,user:r.rows[0]});
   }
   if (path[0]==="products" && path[1]) {
-    if (!allowed(auth,["owner","manager"])) return fail("Not allowed.",403);
-    const r=await query("UPDATE restora_products SET available=COALESCE($3,available),stock_qty=COALESCE($4,stock_qty),price=COALESCE($5,price) WHERE id=$1 AND restaurant_id=$2 RETURNING *",[path[1],auth.restaurantId,typeof data.available==="boolean"?data.available:null,data.stockQty===undefined?null:Math.max(0,Number(data.stockQty)),data.price===undefined?null:Number(data.price)]);
-    if (!r.rowCount) return fail("Product not found.",404);
+    if (!allowed(auth,["owner","admin","manager"])) return fail("Not allowed.",403);
+    const current=await query("SELECT id FROM restora_products WHERE id=$1 AND restaurant_id=$2",[path[1],auth.restaurantId]);
+    if (!current.rowCount) return fail("Product not found.",404);
+    const name=data.name===undefined?null:String(data.name).trim();
+    if (name!==null&&!name) return fail("Product name cannot be empty.");
+    const price=data.price===undefined?null:Number(data.price);
+    if (price!==null&&(!Number.isFinite(price)||price<0)) return fail("Enter a valid non-negative price.");
+    const categoryId=data.categoryId===undefined?undefined:(data.categoryId?String(data.categoryId):null);
+    if (categoryId) {
+      const category=await query("SELECT id FROM restora_categories WHERE id=$1 AND restaurant_id=$2 AND active=true",[categoryId,auth.restaurantId]);
+      if (!category.rowCount) return fail("Choose a category from this business.");
+    }
+    const stockQty=data.stockQty===undefined?null:Number(data.stockQty);
+    if (stockQty!==null&&(!Number.isFinite(stockQty)||stockQty<0)) return fail("Stock quantity must be zero or greater.");
+    const trackStock=typeof data.trackStock==="boolean"?data.trackStock:null;
+    const available=typeof data.available==="boolean"?data.available:null;
+    const r=await query("UPDATE restora_products SET name=COALESCE($3,name),category_id=CASE WHEN $4 THEN $5::uuid ELSE category_id END,sku=COALESCE($6,sku),price=COALESCE($7,price),station=COALESCE($8,station),track_stock=COALESCE($9,track_stock),stock_qty=COALESCE($10,stock_qty),available=COALESCE($11,available) WHERE id=$1 AND restaurant_id=$2 RETURNING *",[path[1],auth.restaurantId,name,categoryId!==undefined,categoryId??null,data.sku===undefined?null:String(data.sku),price,data.station===undefined?null:String(data.station),trackStock,stockQty,available]);
+    await audit(auth,"product_updated","product",path[1],{name,price,stockQty,available});
     return json({ok:true,product:r.rows[0]});
+  }
+  if (path[0]==="categories" && path[1]) {
+    if (!allowed(auth,["owner","admin","manager"])) return fail("Not allowed.",403);
+    const name=String(data.name||"").trim();
+    if(!name)return fail("Category name cannot be empty.");
+    const r=await query("UPDATE restora_categories SET name=$3 WHERE id=$1 AND restaurant_id=$2 AND active=true RETURNING *",[path[1],auth.restaurantId,name]);
+    if(!r.rowCount)return fail("Category not found.",404);
+    await audit(auth,"category_updated","category",path[1],{name});
+    return json({ok:true,category:r.rows[0]});
+  }
+  if (path[0]==="tables" && path[1]) {
+    if (!allowed(auth,["owner","admin","manager"])) return fail("Not allowed.",403);
+    const label=String(data.label||"").trim();
+    if(!label)return fail("Table or station name cannot be empty.");
+    const seats=Math.max(1,Math.min(100,Number(data.seats)||4));
+    const r=await query("UPDATE restora_tables SET label=$3,section=$4,seats=$5 WHERE id=$1 AND restaurant_id=$2 AND active=true RETURNING *",[path[1],auth.restaurantId,label,String(data.section||"Main floor"),seats]);
+    if(!r.rowCount)return fail("Table or station not found.",404);
+    await audit(auth,"table_updated","table",path[1],{label,section:data.section,seats});
+    return json({ok:true,table:r.rows[0]});
+  }
+  return fail("Endpoint not found.",404);
+}
+
+async function deleteHandler(request: NextRequest,path:string[]) {
+  const auth=await requireAuth(request,["owner","admin","manager"]);
+  if(path[0]==="products"&&path[1]){
+    const r=await query("UPDATE restora_products SET available=false WHERE id=$1 AND restaurant_id=$2 RETURNING id",[path[1],auth.restaurantId]);
+    if(!r.rowCount)return fail("Product not found.",404);
+    await audit(auth,"product_archived","product",path[1]);
+    return json({ok:true});
+  }
+  if(path[0]==="categories"&&path[1]){
+    const r=await query("UPDATE restora_categories SET active=false WHERE id=$1 AND restaurant_id=$2 AND active=true RETURNING id",[path[1],auth.restaurantId]);
+    if(!r.rowCount)return fail("Category not found.",404);
+    await query("UPDATE restora_products SET category_id=NULL WHERE restaurant_id=$1 AND category_id=$2",[auth.restaurantId,path[1]]);
+    await audit(auth,"category_archived","category",path[1]);
+    return json({ok:true});
+  }
+  if(path[0]==="tables"&&path[1]){
+    const open=await query("SELECT id FROM restora_orders WHERE restaurant_id=$1 AND table_id=$2 AND closed_at IS NULL LIMIT 1",[auth.restaurantId,path[1]]);
+    if(open.rowCount)return fail("This table has an open order. Settle or close that order before removing the table.",409);
+    const r=await query("UPDATE restora_tables SET active=false WHERE id=$1 AND restaurant_id=$2 AND active=true RETURNING id",[path[1],auth.restaurantId]);
+    if(!r.rowCount)return fail("Table or station not found.",404);
+    await audit(auth,"table_archived","table",path[1]);
+    return json({ok:true});
+  }
+  if(path[0]==="staff"&&path[1]){
+    const current=await query("SELECT id,role FROM restora_users WHERE id=$1 AND restaurant_id=$2 AND active=true",[path[1],auth.restaurantId]);
+    if(!current.rowCount)return fail("Staff account not found.",404);
+    if(current.rows[0].role==="owner")return fail("The Director account cannot be removed.",403);
+    if(["admin","manager"].includes(current.rows[0].role)&&auth.role!=="owner")return fail("Only the Director can remove Admin or Manager accounts.",403);
+    const r=await query("UPDATE restora_users SET active=false WHERE id=$1 AND restaurant_id=$2 RETURNING id",[path[1],auth.restaurantId]);
+    await audit(auth,"staff_deactivated","user",path[1]);
+    return json({ok:true});
   }
   return fail("Endpoint not found.",404);
 }
@@ -284,5 +352,9 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pa
 }
 export async function PATCH(request: NextRequest, context: { params: Promise<{ path?: string[] }> }) {
   try { await initSchema(); return await patchHandler(request,(await context.params).path||[]); }
+  catch (error) { const e=error as Error & {status?:number}; return json({error:e.message||"Server error"},e.status||500); }
+}
+export async function DELETE(request: NextRequest, context: { params: Promise<{ path?: string[] }> }) {
+  try { await initSchema(); return await deleteHandler(request,(await context.params).path||[]); }
   catch (error) { const e=error as Error & {status?:number}; return json({error:e.message||"Server error"},e.status||500); }
 }
