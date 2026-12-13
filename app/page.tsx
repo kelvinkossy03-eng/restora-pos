@@ -10,7 +10,7 @@ import {
 
 type AnyRow = Record<string, any>;
 type Tab = "pos" | "kitchen" | "cashier" | "reports" | "manage";
-type Product = { id:string; category_id:string; name:string; price:string|number; station:string; track_stock:boolean; stock_qty:string|number; available:boolean };
+type Product = { id:string; category_id:string|null; name:string; sku?:string; price:string|number; cost_price?:string|number; batch_number?:string; expires_on?:string|null; station:string; track_stock:boolean; stock_qty:string|number; available:boolean };
 type Item = { id:string; productId:string|null; name:string; price:string|number; qty:string|number; note:string; status:string; plate:number; paid:boolean };
 type Order = { id:string; table_id:string|null; table_label:string|null; order_type:string; customer_name:string; note:string; created_at:string; updated_at:string; items:Item[] };
 
@@ -60,7 +60,7 @@ export default function Home(){
   const [payItems,setPayItems]=useState<string[]>([]);
   const [payValues,setPayValues]=useState({cash:"",transfer:"",pos:"",discount:"0",tip:"0"});
   const [payReceipt,setPayReceipt]=useState<AnyRow|null>(null);
-  const [newProduct,setNewProduct]=useState({name:"",sku:"",price:"",categoryId:"",station:"General",trackStock:true,stockQty:"0"});
+  const [newProduct,setNewProduct]=useState({name:"",sku:"",price:"",costPrice:"0",batchNumber:"",expiresOn:"",categoryId:"",station:"General",trackStock:true,stockQty:"0"});
   const [editingProductId,setEditingProductId]=useState<string|null>(null);
   const [categoryForm,setCategoryForm]=useState({name:""});
   const [editingCategoryId,setEditingCategoryId]=useState<string|null>(null);
@@ -120,6 +120,7 @@ export default function Home(){
   const tables:AnyRow[]=data?.tables||[];
   const orders:Order[]=data?.orders||[];
   const users:AnyRow[]=data?.users||[];
+  const stockMovements:AnyRow[]=data?.stockMovements||[];
   const unpaid=(order:Order)=>order.items.filter(i=>!i.paid);
   const orderTotal=(order:Order)=>unpaid(order).reduce((sum,i)=>sum+Number(i.price)*Number(i.qty),0);
   const displayOrders=orders.filter(o=>unpaid(o).length>0);
@@ -210,13 +211,13 @@ export default function Home(){
   };
   const openProductForm=(product?:Product)=>{
     setEditingProductId(product?.id||null);
-    setNewProduct(product?{name:product.name,sku:String((product as AnyRow).sku||""),price:String(product.price),categoryId:product.category_id||"",station:product.station||"General",trackStock:!!product.track_stock,stockQty:String(product.stock_qty||0)}:{name:"",sku:"",price:"",categoryId:"",station:isRestaurant?"Kitchen":"General",trackStock:!isRestaurant,stockQty:"0"});
+    setNewProduct(product?{name:product.name,sku:String((product as AnyRow).sku||""),price:String(product.price),categoryId:product.category_id||"",station:product.station||"General",costPrice:String(product.cost_price||0),batchNumber:product.batch_number||"",expiresOn:product.expires_on?String(product.expires_on).slice(0,10):"",trackStock:!!product.track_stock,stockQty:String(product.stock_qty||0)}:{name:"",sku:"",price:"",categoryId:"",station:isRestaurant?"Kitchen":"General",costPrice:"0",batchNumber:"",expiresOn:"",trackStock:!isRestaurant,stockQty:"0"});
     setModal("product");
   };
   const addProduct=async()=>{
     setBusy(true);setError("");
     try{
-      const payload={...newProduct,price:Number(newProduct.price),stockQty:Number(newProduct.stockQty)};
+      const payload={...newProduct,price:Number(newProduct.price),costPrice:Number(newProduct.costPrice)||0,stockQty:Number(newProduct.stockQty)};
       await api(editingProductId?"products/"+editingProductId:"menu/products",{method:editingProductId?"PATCH":"POST",body:JSON.stringify(payload)});
       setModal(null);setEditingProductId(null);await refresh();notify(editingProductId?productLabel+" updated.":productLabel+" added.");
     }catch(e){setError(e instanceof Error?e.message:"Could not save product.");}
@@ -444,8 +445,10 @@ export default function Home(){
       <label>{isRestaurant?"Item / dish name":"Product or service name"}<input value={newProduct.name} onChange={e=>setNewProduct({...newProduct,name:e.target.value})} placeholder={isRestaurant?"e.g. Jollof rice":"e.g. Paracetamol / T-shirt / Service"}/></label>
       <label>SKU / barcode<input value={newProduct.sku} onChange={e=>setNewProduct({...newProduct,sku:e.target.value})} placeholder="Optional item code"/></label>
       <label>Price ({restaurant.currency||"NGN"})<input type="number" min="0" value={newProduct.price} onChange={e=>setNewProduct({...newProduct,price:e.target.value})}/></label>
+      <label>Cost price ({restaurant.currency||"NGN"})<input type="number" min="0" value={newProduct.costPrice} onChange={e=>setNewProduct({...newProduct,costPrice:e.target.value})}/></label>
       <label>Category<select value={newProduct.categoryId} onChange={e=>setNewProduct({...newProduct,categoryId:e.target.value})}><option value="">Uncategorised</option>{categories.map(cat=><option value={cat.id} key={cat.id}>{cat.name}</option>)}</select></label>
       {isRestaurant&&<label>Preparation station<select value={newProduct.station} onChange={e=>setNewProduct({...newProduct,station:e.target.value})}><option>Kitchen</option><option>Bar</option></select></label>}
+      {businessType==="pharmacy"&&<><label>Batch / lot number<input value={newProduct.batchNumber} onChange={e=>setNewProduct({...newProduct,batchNumber:e.target.value})} placeholder="Batch or lot reference"/></label><label>Expiry date<input type="date" value={newProduct.expiresOn} onChange={e=>setNewProduct({...newProduct,expiresOn:e.target.value})}/></label></>}
       <label className="check-label"><input type="checkbox" checked={newProduct.trackStock} onChange={e=>setNewProduct({...newProduct,trackStock:e.target.checked})}/> Track stock quantity</label>
       {newProduct.trackStock&&<label>Current stock<input type="number" min="0" value={newProduct.stockQty} onChange={e=>setNewProduct({...newProduct,stockQty:e.target.value})}/></label>}
     </div>{error&&<p className="error-line">{error}</p>}<Button className="full" onClick={addProduct} disabled={busy||!newProduct.name.trim()||newProduct.price===""||!Number.isFinite(Number(newProduct.price))}>{busy?"Saving…":editingProductId?"Save changes":"Add to catalogue"} <Check size={16}/></Button></Modal>}
