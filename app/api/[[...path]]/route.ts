@@ -282,18 +282,31 @@ async function postHandler(request: NextRequest, path: string[]) {
     await audit(auth,"staff_created","user",r.rows[0].id,{role,username});
     return json({ok:true,user:r.rows[0]},201);
   }
+  if (endpoint === "shifts/open") {
+    if (!allowed(auth,["owner","admin","manager","cashier"])) return fail("Not allowed.",403);
+    const existing=await query("SELECT id FROM restora_shifts WHERE restaurant_id=$1 AND closed_at IS NULL LIMIT 1",[auth.restaurantId]);
+    if(existing.rowCount)return fail("A shift is already open. Close it before opening another.",409);
+    const opened=await query("INSERT INTO restora_shifts (restaurant_id,opened_by) VALUES ($1,$2) RETURNING id,opened_at",[auth.restaurantId,auth.id]);
+    await audit(auth,"shift_opened","shift",opened.rows[0].id);
+    return json({ok:true,shift:opened.rows[0]},201);
+  }
   if (endpoint === "shifts/close") {
     if (!allowed(auth,["owner","admin","manager","cashier"])) return fail("Not allowed.",403);
-    const totals=await query("SELECT COALESCE(sum((breakdown->>'Cash')::numeric),0) AS cash,COALESCE(sum((breakdown->>'Transfer')::numeric),0) AS transfer,COALESCE(sum((breakdown->>'POS')::numeric),0) AS pos FROM restora_payments WHERE restaurant_id=$1 AND created_at >= COALESCE((SELECT max(closed_at) FROM restora_shifts WHERE restaurant_id=$1),date_trunc('day',now()))",[auth.restaurantId]);
-    const t=totals.rows[0];
-    const r=await query("INSERT INTO restora_shifts (restaurant_id,closed_by,closed_at,expected_cash,counted_cash,expected_transfer,counted_transfer,expected_pos,counted_pos,note) VALUES ($1,$2,now(),$3,$4,$5,$6,$7,$8,$9) RETURNING *",[auth.restaurantId,auth.id,t.cash,Number(data.cash)||0,t.transfer,Number(data.transfer)||0,t.pos,Number(data.pos)||0,String(data.note||"")]);
-    await audit(auth,"shift_closed","shift",r.rows[0].id,{expected:t,counted:data});
-    return json({ok:true,shift:r.rows[0]},201);
+    const result=await transaction(async(client)=>{
+      const active=await client.query("SELECT id,opened_at FROM restora_shifts WHERE restaurant_id=$1 AND closed_at IS NULL ORDER BY opened_at DESC LIMIT 1 FOR UPDATE",[auth.restaurantId]);
+      if(!active.rowCount)throw Object.assign(new Error("There is no open shift to close. Open a shift first."),{status:409});
+      const totals=await client.query("SELECT COALESCE(sum((breakdown->>'Cash')::numeric),0) AS cash,COALESCE(sum((breakdown->>'Transfer')::numeric),0) AS transfer,COALESCE(sum((breakdown->>'POS')::numeric),0) AS pos FROM restora_payments WHERE restaurant_id=$1 AND created_at >= $2",[auth.restaurantId,active.rows[0].opened_at]);
+      const t=totals.rows[0];
+      const closed=await client.query("UPDATE restora_shifts SET closed_by=$2,closed_at=now(),expected_cash=$3,counted_cash=$4,expected_transfer=$5,counted_transfer=$6,expected_pos=$7,counted_pos=$8,note=$9 WHERE id=$1 RETURNING *",[active.rows[0].id,auth.id,t.cash,Number(data.cash)||0,t.transfer,Number(data.transfer)||0,t.pos,Number(data.pos)||0,String(data.note||"")]);
+      return {shift:closed.rows[0],expected:t};
+    });
+    await audit(auth,"shift_closed","shift",result.shift.id,{expected:result.expected,counted:data});
+    return json({ok:true,shift:result.shift});
   }
   if (endpoint === "settings") {
     if (!allowed(auth,["owner","admin","manager"])) return fail("Not allowed.",403);
     const businessType = ["restaurant","pharmacy","retail","supermarket","other"].includes(String(data.businessType)) ? String(data.businessType) : "restaurant";
-    const r=await query("UPDATE restora_restaurants SET name=$2,phone=$3,address=$4,receipt_footer=$5,tax_rate=$6,service_rate=$7,currency=$8,business_type=$9,has_tables=$10,low_stock_threshold=$11 WHERE id=$1 RETURNING id,name,phone,address,currency,business_type,has_tables,low_stock_threshold,tax_rate,service_rate,receipt_footer",[auth.restaurantId,String(data.name||"My Business"),String(data.phone||""),String(data.address||""),String(data.receiptFooter||"Thank you. Please come again."),Math.min(100,Math.max(0,Number(data.taxRate)||0)),Math.min(100,Math.max(0,Number(data.serviceRate)||0)),String(data.currency||"NGN"),businessType,businessType==="restaurant"&&data.hasTables===true,Math.max(0,Number(data.lowStockThreshold)||5)]);
+    const r=await query("UPDATE restora_restaurants SET name=$2,phone=$3,address=$4,receipt_footer=$5,tax_rate=$6,service_rate=$7,currency=$8,business_type=$9,has_tables=$10,low_stock_threshold=$11 WHERE id=$1 RETURNING id,name,phone,address,currency,business_type,has_tables,low_stock_threshold,tax_rate,service_rate,receipt_footer",[auth.restaurantId,String(data.name||"My Business"),String(data.phone||""),String(data.address||""),String(data.receiptFooter||"Thank you. Please come again."),Math.min(100,Math.max(0,Number(data.taxRate)||0)),Math.min(100,Math.max(0,Number(data.serviceRate)||0)),String(data.currency||"NGN"),businessType,businessType==="restaurant"&&data.hasTables===true,data.lowStockThreshold===undefined?5:Math.max(0,Number(data.lowStockThreshold)||0)]);
     return json({ok:true,restaurant:r.rows[0]});
   }
   return fail("Endpoint not found.",404);
