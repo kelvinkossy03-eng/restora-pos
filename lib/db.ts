@@ -8,7 +8,11 @@ declare global {
 }
 
 const schema = [
-  "CREATE TABLE IF NOT EXISTS restora_restaurants (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text NOT NULL, phone text NOT NULL DEFAULT '', address text NOT NULL DEFAULT '', currency text NOT NULL DEFAULT 'NGN', tax_rate numeric(7,3) NOT NULL DEFAULT 0, service_rate numeric(7,3) NOT NULL DEFAULT 0, receipt_footer text NOT NULL DEFAULT 'Thank you. Please come again.', created_at timestamptz NOT NULL DEFAULT now())",
+  "CREATE TABLE IF NOT EXISTS restora_restaurants (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text NOT NULL, phone text NOT NULL DEFAULT '', address text NOT NULL DEFAULT '', currency text NOT NULL DEFAULT 'NGN', business_type text NOT NULL DEFAULT 'restaurant', has_tables boolean NOT NULL DEFAULT true, low_stock_threshold numeric(12,2) NOT NULL DEFAULT 5, tax_rate numeric(7,3) NOT NULL DEFAULT 0, service_rate numeric(7,3) NOT NULL DEFAULT 0, receipt_footer text NOT NULL DEFAULT 'Thank you. Please come again.', created_at timestamptz NOT NULL DEFAULT now())",
+  "ALTER TABLE restora_restaurants ADD COLUMN IF NOT EXISTS business_type text NOT NULL DEFAULT 'restaurant'",
+  "ALTER TABLE restora_restaurants ADD COLUMN IF NOT EXISTS has_tables boolean NOT NULL DEFAULT true",
+  "ALTER TABLE restora_restaurants ADD COLUMN IF NOT EXISTS low_stock_threshold numeric(12,2) NOT NULL DEFAULT 5",
+  "DO $ BEGIN ALTER TABLE restora_users DROP CONSTRAINT IF EXISTS restora_users_role_check; ALTER TABLE restora_users ADD CONSTRAINT restora_users_role_check CHECK (role IN ('owner','admin','manager','waiter','kitchen','cashier')); END $",
   "CREATE TABLE IF NOT EXISTS restora_users (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), restaurant_id uuid NOT NULL REFERENCES restora_restaurants(id) ON DELETE CASCADE, name text NOT NULL, email text, username text NOT NULL, role text NOT NULL CHECK (role IN ('owner','manager','waiter','kitchen','cashier')), password_hash text, pin_hash text, active boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL DEFAULT now())",
   "CREATE UNIQUE INDEX IF NOT EXISTS restora_users_username_uq ON restora_users(restaurant_id, lower(username))",
   "CREATE UNIQUE INDEX IF NOT EXISTS restora_users_username_global_uq ON restora_users(lower(username))",
