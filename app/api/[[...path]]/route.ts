@@ -77,17 +77,18 @@ async function postHandler(request: NextRequest, path: string[]) {
   const data = await body(request);
   if (endpoint === "setup") {
     await initSchema();
-    const existing = await query("SELECT id FROM restora_restaurants LIMIT 1");
-    if (existing.rowCount) return fail("Restaurant setup has already been completed.", 409);
     const restaurantName = String(data.restaurantName || "").trim();
     const ownerName = String(data.ownerName || "").trim();
     const username = String(data.username || "").trim().toLowerCase();
     const password = String(data.password || "");
-    if (!restaurantName || !ownerName || !username || password.length < 8) return fail("Enter the restaurant name, your name, a username and a password of at least 8 characters.");
+    const email = String(data.email || "").trim().toLowerCase();
+    if (!restaurantName || !ownerName || !username || !email || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || password.length < 8) return fail("Enter the restaurant name, your name, a valid email, a username and a password of at least 8 characters.");
+    const duplicate = await query("SELECT id FROM restora_users WHERE lower(username)=lower($1) OR lower(email)=lower($2) LIMIT 1", [username,email]);
+    if (duplicate.rowCount) return fail("That username or email is already registered. Choose another.", 409);
     const result = await transaction(async (client) => {
       const r = await client.query("INSERT INTO restora_restaurants (name,phone,address,currency) VALUES ($1,$2,$3,'NGN') RETURNING id", [restaurantName, String(data.phone || ""), String(data.address || "")]);
       const rid = r.rows[0].id;
-      const u = await client.query("INSERT INTO restora_users (restaurant_id,name,email,username,role,password_hash) VALUES ($1,$2,$3,$4,'owner',$5) RETURNING id,restaurant_id,name,role", [rid, ownerName, data.email ? String(data.email).trim().toLowerCase() : null, username, await hashSecret(password)]);
+      const u = await client.query("INSERT INTO restora_users (restaurant_id,name,email,username,role,password_hash) VALUES ($1,$2,$3,$4,'owner',$5) RETURNING id,restaurant_id,name,role", [rid, ownerName, email, username, await hashSecret(password)]);
       for (const [index, name] of ["Swallow", "Soup", "Protein", "Drinks"].entries()) {
         const c = await client.query("INSERT INTO restora_categories (restaurant_id,name,sort_order) VALUES ($1,$2,$3) RETURNING id", [rid, name, index]);
         const cid = c.rows[0].id;
