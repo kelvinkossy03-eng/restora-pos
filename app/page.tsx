@@ -55,7 +55,7 @@ export default function Home(){
   const [customer,setCustomer]=useState("");
   const [orderNote,setOrderNote]=useState("");
   const [itemNote,setItemNote]=useState("");
-  const [modal,setModal]=useState<"order"|"payment"|"product"|"category"|"table"|"staff"|"shift"|"receipt"|"settings"|null>(null);
+  const [modal,setModal]=useState<"order"|"payment"|"product"|"category"|"table"|"staff"|"shift"|"receipt"|"settings"|"stock"|null>(null);
   const [activeOrder,setActiveOrder]=useState<Order|null>(null);
   const [payItems,setPayItems]=useState<string[]>([]);
   const [payValues,setPayValues]=useState({cash:"",transfer:"",pos:"",discount:"0",tip:"0"});
@@ -68,6 +68,7 @@ export default function Home(){
   const [editingTableId,setEditingTableId]=useState<string|null>(null);
   const [editingStaffId,setEditingStaffId]=useState<string|null>(null);
   const [settingsForm,setSettingsForm]=useState({name:"",phone:"",address:"",receiptFooter:"",taxRate:"0",serviceRate:"0",currency:"NGN",businessType:"restaurant",hasTables:false,lowStockThreshold:"5"});
+  const [stockForm,setStockForm]=useState({productId:"",quantity:"",costPrice:"",supplier:"",reason:"Stock received"});
   const [newStaff,setNewStaff]=useState({name:"",username:"",role:"cashier",pin:""});
   const [setup,setSetup]=useState({restaurantName:"",businessType:"restaurant",hasTables:false,ownerName:"",username:"",password:"",email:"",phone:"",address:""});
   const [login,setLogin]=useState({username:"",secret:"",method:"password"});
@@ -272,6 +273,14 @@ export default function Home(){
     }catch(e){setError(e instanceof Error?e.message:"Could not save business settings.");}
     finally{setBusy(false)}
   };
+  const adjustStock=async()=>{
+    setBusy(true);setError("");
+    try{
+      await api("inventory/adjust",{method:"POST",body:JSON.stringify({...stockForm,quantity:Number(stockForm.quantity),costPrice:stockForm.costPrice===""?undefined:Number(stockForm.costPrice)})});
+      setModal(null);setStockForm({productId:"",quantity:"",costPrice:"",supplier:"",reason:"Stock received"});await refresh();notify("Inventory updated and movement recorded.");
+    }catch(e){setError(e instanceof Error?e.message:"Could not update stock.");}
+    finally{setBusy(false)}
+  };
   const openStaffForm=(user?:AnyRow)=>{
     setEditingStaffId(user?.id||null);setNewStaff({name:user?.name||"",username:user?.username||"",role:user?.role||(isRestaurant?"waiter":"cashier"),pin:""});setModal("staff");
   };
@@ -396,7 +405,7 @@ export default function Home(){
           <article><span className="admin-overview-icon"><Users size={17}/></span><div><small>Team members</small><b>{users.filter(u=>u.active).length}</b><em>Active accounts</em></div></article>
         </div>
         <div className="admin-section">
-          <div className="admin-section-head"><div><span className="eyebrow">CATALOGUE</span><h2>{productPlural}</h2><p>Add, edit, archive and price every item.</p></div><Button onClick={()=>openProductForm()}><Plus size={16}/> Add {productLabel.toLowerCase()}</Button></div>
+          <div className="admin-section-head"><div><span className="eyebrow">CATALOGUE</span><h2>{productPlural}</h2><p>Add, edit, archive, price and track stock for every item.</p></div><div className="admin-header-actions"><Button kind="soft" onClick={()=>{setStockForm({productId:products.find(p=>p.available)?.id||"",quantity:"",costPrice:"",supplier:"",reason:"Stock received"});setModal("stock")}} disabled={!products.some(p=>p.available)}><Package size={16}/> Receive stock</Button><Button onClick={()=>openProductForm()}><Plus size={16}/> Add {productLabel.toLowerCase()}</Button></div></div>
           <div className="category-admin">
             <div className="category-admin-title"><b>Categories</b><button className="text-btn" onClick={()=>openCategoryForm()}><Plus size={14}/> Add category</button></div>
             <div className="category-admin-list">{categories.map(cat=><div className="category-admin-chip" key={cat.id}><span>{cat.name}</span><small>{products.filter(p=>p.category_id===cat.id&&p.available).length}</small><button title="Edit category" onClick={()=>openCategoryForm(cat)}><PencilIcon/></button><button title="Archive category" onClick={()=>archiveCategory(cat.id)}><TrashIcon/></button></div>)}</div>
@@ -404,16 +413,20 @@ export default function Home(){
           <div className="inventory-list">
             {products.map(product=>{
               const low=product.available&&product.track_stock&&Number(product.stock_qty)<=Number(restaurant.low_stock_threshold??5);
+              const expires=product.expires_on?new Date(String(product.expires_on).slice(0,10)+"T00:00:00"):null;
+              const daysToExpiry=expires?Math.ceil((expires.getTime()-new Date().setHours(0,0,0,0))/86400000):null;
+              const expired=daysToExpiry!==null&&daysToExpiry<0;
+              const expiring=daysToExpiry!==null&&daysToExpiry>=0&&daysToExpiry<=30;
               return <article className={"inventory-row "+(!product.available?"is-archived":"")} key={product.id}>
                 <div className="inventory-product-icon"><Package size={17}/></div>
-                <div className="inventory-product-info"><b>{product.name}</b><small>{product.sku||"No SKU"} · {categories.find(cat=>cat.id===product.category_id)?.name||"Uncategorised"}</small></div>
-                <div className="inventory-values"><b>{formatMoney(product.price)}</b><small>{product.track_stock?Number(product.stock_qty)+" in stock":"Stock not tracked"}</small>{low&&<span className="low-stock-tag">Low stock</span>}{!product.available&&<span className="archived-tag">Archived</span>}</div>
+                <div className="inventory-product-info"><b>{product.name}</b><small>{product.sku||"No SKU"} · {categories.find(cat=>cat.id===product.category_id)?.name||"Uncategorised"}{product.batch_number?" · Batch "+product.batch_number:""}</small>{product.expires_on&&<small className={expired?"expiry-danger":expiring?"expiry-warning":""}>Expires {String(product.expires_on).slice(0,10)}</small>}</div>
+                <div className="inventory-values"><b>{formatMoney(product.price)}</b><small>{product.track_stock?Number(product.stock_qty)+" in stock":"Stock not tracked"}</small>{low&&<span className="low-stock-tag">Low stock</span>}{expired&&<span className="expiry-danger">Expired</span>}{expiring&&<span className="expiry-warning">Expiring soon</span>}{!product.available&&<span className="archived-tag">Archived</span>}</div>
                 <div className="inventory-actions"><button title="Edit item" onClick={()=>openProductForm(product)}><PencilIcon/></button>{product.available?<button className="danger-icon" title="Archive item" onClick={()=>archiveProduct(product.id)}><TrashIcon/></button>:<button title="Restore item" onClick={async()=>{try{await api("products/"+product.id,{method:"PATCH",body:JSON.stringify({available:true})});await refresh();notify("Product restored.")}catch(e){setError(e instanceof Error?e.message:"Could not restore product.")}}}><RefreshCw size={15}/></button>}</div>
               </article>;
             })}
             {products.length===0&&<div className="empty-state"><Package size={22}/><b>Your catalogue is ready</b><span>Add your first product or service to start selling.</span><Button onClick={()=>openProductForm()}><Plus size={15}/> Add first item</Button></div>}
           </div>
-        </div>
+          {stockMovements.length>0&&<div className="stock-history"><div className="category-admin-title"><b>Recent stock movements</b><small>Latest adjustments and sales</small></div>{stockMovements.slice(0,8).map(move=><div className="stock-history-row" key={move.id}><div><b>{move.product_name||"Removed item"}</b><small>{String(move.movement_type).replace("_"," ")} · {move.reason||"Stock update"}{move.reference?" · "+move.reference:""} · {move.staff_name||"System"}</small></div><strong className={Number(move.quantity)>=0?"stock-in":"stock-out"}>{Number(move.quantity)>0?"+":""}{Number(move.quantity)}</strong></div>)}</div>}
         {hasTableService&&<div className="admin-section">
           <div className="admin-section-head"><div><span className="eyebrow">FLOOR PLAN</span><h2>Tables and service areas</h2><p>Only create the tables and sections your business actually uses.</p></div><Button onClick={()=>openTableForm()}><Plus size={16}/> Add table</Button></div>
           <div className="resource-list">{tables.map(table=><div className="resource-row" key={table.id}><div><b>{table.label}</b><small>{table.section||"Main floor"} · {table.seats||4} seats</small></div><div className="resource-actions"><button onClick={()=>openTableForm(table)}><PencilIcon/> Edit</button><button className="danger-text" onClick={()=>archiveTable(table.id)}><TrashIcon/> Remove</button></div></div>)}{tables.length===0&&<div className="empty-state"><Table2 size={20}/><b>No tables or service areas yet</b><span>Add only the locations you actually use.</span></div>}</div>
@@ -476,6 +489,13 @@ export default function Home(){
       <label className="full-field">Receipt footer<input value={settingsForm.receiptFooter} onChange={e=>setSettingsForm({...settingsForm,receiptFooter:e.target.value})}/></label>
       {settingsForm.businessType==="restaurant"&&<label className="check-label full-field"><input type="checkbox" checked={settingsForm.hasTables} onChange={e=>setSettingsForm({...settingsForm,hasTables:e.target.checked})}/> Enable table service and floor plan</label>}
     </div>{error&&<p className="error-line">{error}</p>}<p className="fine-print">Turning off table service hides the floor plan. Existing table and order history is retained.</p><Button className="full" onClick={saveSettings} disabled={busy||!settingsForm.name.trim()}>Save business settings</Button></Modal>}
+    {modal==="stock"&&<Modal title="Receive or adjust stock" subtitle="Record stock received from a supplier or correct a stock count." onClose={()=>setModal(null)}><div className="form-grid">
+      <label>Product<select value={stockForm.productId} onChange={e=>setStockForm({...stockForm,productId:e.target.value})}><option value="">Select a product</option>{products.filter(p=>p.available).map(p=><option key={p.id} value={p.id}>{p.name} · {Number(p.stock_qty)||0} in stock</option>)}</select></label>
+      <label>Quantity change<input type="number" step="any" value={stockForm.quantity} onChange={e=>setStockForm({...stockForm,quantity:e.target.value})} placeholder="Positive adds stock, negative corrects"/></label>
+      <label>Unit cost ({restaurant.currency||"NGN"})<input type="number" min="0" value={stockForm.costPrice} onChange={e=>setStockForm({...stockForm,costPrice:e.target.value})} placeholder="Optional new cost"/></label>
+      <label>Supplier / reference<input value={stockForm.supplier} onChange={e=>setStockForm({...stockForm,supplier:e.target.value})} placeholder="Supplier name or invoice number"/></label>
+      <label className="full-field">Reason<input value={stockForm.reason} onChange={e=>setStockForm({...stockForm,reason:e.target.value})} placeholder="Stock received, damaged, correction…"/></label>
+    </div>{error&&<p className="error-line">{error}</p>}<p className="fine-print">Positive quantity adds stock. Negative quantity reduces it. Every movement is saved in the inventory history.</p><Button className="full" onClick={adjustStock} disabled={busy||!stockForm.productId||!stockForm.quantity||Number(stockForm.quantity)===0}>{busy?"Saving…":"Record stock movement"}</Button></Modal>}
     {modal==="shift"&&<Modal title="Close shift" subtitle="Enter the actual amounts counted before saving this closure." onClose={()=>setModal(null)}><div className="form-grid"><label>Cash counted (₦)<input type="number" min="0" value={shiftCounts.cash} onChange={e=>setShiftCounts({...shiftCounts,cash:e.target.value})}/></label><label>Transfer total (₦)<input type="number" min="0" value={shiftCounts.transfer} onChange={e=>setShiftCounts({...shiftCounts,transfer:e.target.value})}/></label><label>POS total (₦)<input type="number" min="0" value={shiftCounts.pos} onChange={e=>setShiftCounts({...shiftCounts,pos:e.target.value})}/></label><label>Shift note<input value={shiftCounts.note} onChange={e=>setShiftCounts({...shiftCounts,note:e.target.value})} placeholder="Optional note"/></label></div><div className="shift-note"><ShieldCheck/><p>Compare the amounts counted against payment totals in the shift report. Differences are saved for reconciliation.</p></div><Button className="full" onClick={closeShift} disabled={busy}>Record shift closure <Check size={17}/></Button></Modal>}
   </div>;
 }
