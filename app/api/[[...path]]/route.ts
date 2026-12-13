@@ -352,10 +352,28 @@ async function postHandler(request: NextRequest, path: string[]) {
   }
   if (endpoint === "settings") {
     if (!allowed(auth,["owner","admin","manager"])) return fail("Not allowed.",403);
-    const businessType = ["restaurant","pharmacy","retail","supermarket","other"].includes(String(data.businessType)) ? String(data.businessType) : "restaurant";
-    const currency=["NGN","USD","GBP","EUR"].includes(String(data.currency))?String(data.currency):"NGN";
-    if(businessType!=="restaurant"){const kitchenStaff=await query("SELECT id FROM restora_users WHERE restaurant_id=$1 AND role='kitchen' AND active=true LIMIT 1",[auth.restaurantId]);if(kitchenStaff.rowCount)return fail("Reassign or disable active kitchen staff before changing this business type.",409);}
-    const r=await query("UPDATE restora_restaurants SET name=$2,phone=$3,address=$4,receipt_footer=$5,tax_rate=$6,service_rate=$7,currency=$8,business_type=$9,has_tables=$10,low_stock_threshold=$11 WHERE id=$1 RETURNING id,name,phone,address,currency,business_type,has_tables,low_stock_threshold,tax_rate,service_rate,receipt_footer",[auth.restaurantId,String(data.name||"My Business"),String(data.phone||""),String(data.address||""),String(data.receiptFooter||"Thank you. Please come again."),Math.min(100,Math.max(0,Number(data.taxRate)||0)),Math.min(100,Math.max(0,Number(data.serviceRate)||0)),currency,businessType,businessType==="restaurant"&&data.hasTables===true,data.lowStockThreshold===undefined?5:Math.max(0,Number(data.lowStockThreshold)||0)]);
+    const name=String(data.name||"").trim();
+    const businessType=String(data.businessType||"");
+    const currency=String(data.currency||"");
+    const taxRate=Number(data.taxRate);
+    const serviceRate=Number(data.serviceRate);
+    const lowStockThreshold=Number(data.lowStockThreshold);
+    if(!name)return fail("Business name cannot be empty.");
+    if(!["restaurant","pharmacy","retail","supermarket","other"].includes(businessType))return fail("Choose a valid business type.");
+    if(!["NGN","USD","GBP","EUR"].includes(currency))return fail("Choose a supported currency.");
+    if(!Number.isFinite(taxRate)||taxRate<0||taxRate>100)return fail("Tax rate must be between 0 and 100 percent.");
+    if(!Number.isFinite(serviceRate)||serviceRate<0||serviceRate>100)return fail("Service charge must be between 0 and 100 percent.");
+    if(!Number.isFinite(lowStockThreshold)||lowStockThreshold<0)return fail("Low-stock threshold must be zero or greater.");
+    const hasTables=businessType==="restaurant"&&data.hasTables===true;
+    if(businessType!=="restaurant"){
+      const kitchenStaff=await query("SELECT id FROM restora_users WHERE restaurant_id=$1 AND role='kitchen' AND active=true LIMIT 1",[auth.restaurantId]);
+      if(kitchenStaff.rowCount)return fail("Reassign or disable active kitchen staff before changing this business type.",409);
+    }
+    if(businessType!=="restaurant"||!hasTables){
+      const activeTableOrders=await query("SELECT id FROM restora_orders WHERE restaurant_id=$1 AND table_id IS NOT NULL AND closed_at IS NULL LIMIT 1",[auth.restaurantId]);
+      if(activeTableOrders.rowCount)return fail("Finish the open table orders before changing or disabling table service.",409);
+    }
+    const r=await query("UPDATE restora_restaurants SET name=$2,phone=$3,address=$4,receipt_footer=$5,tax_rate=$6,service_rate=$7,currency=$8,business_type=$9,has_tables=$10,low_stock_threshold=$11 WHERE id=$1 RETURNING id,name,phone,address,currency,business_type,has_tables,low_stock_threshold,tax_rate,service_rate,receipt_footer",[auth.restaurantId,name,String(data.phone||""),String(data.address||""),String(data.receiptFooter||"Thank you. Please come again."),taxRate,serviceRate,currency,businessType,hasTables,lowStockThreshold]);
     return json({ok:true,restaurant:r.rows[0]});
   }
   return fail("Endpoint not found.",404);
