@@ -1,13 +1,13 @@
 {
-  "name": "Restora Business OS",
-  "short_name": "Restora",
+  "name": "Restora POS",
+  "short_name": "Restora POS",
   "description": "Sales, stock, team and operations for restaurants, pharmacies and retail businesses.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#080b12",
-  "theme_color": "#080b12",
+  "background_color": "#0c0d0f",
+  "theme_color": "#0c0d0f",
   "icons": [
     {
       "src": "/icon.svg",
