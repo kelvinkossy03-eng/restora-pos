@@ -299,7 +299,15 @@ export default function Home(){
     setModal("settings");
   };
   const saveSettings=async()=>{
-    setBusy(true);setError("");
+    setError("");
+    const tax=Number(settingsForm.taxRate),service=Number(settingsForm.serviceRate),threshold=Number(settingsForm.lowStockThreshold);
+    if(!settingsForm.name.trim()){setError("Business name cannot be empty.");return;}
+    if(!Number.isFinite(tax)||tax<0||tax>100){setError("Tax rate must be between 0 and 100%.");return;}
+    if(!Number.isFinite(service)||service<0||service>100){setError("Service charge must be between 0 and 100%.");return;}
+    if(!Number.isFinite(threshold)||threshold<0){setError("Low-stock threshold must be zero or greater.");return;}
+    if(settingsForm.businessType!==businessType&&!window.confirm("You are changing the business type. This changes the workspace tools and workflows. Continue?"))return;
+    if(businessType==="restaurant"&&restaurant.has_tables===true&&!settingsForm.hasTables&&!window.confirm("Turn off table service? The existing floor plan will be kept, but staff will no longer use table ordering. Continue?"))return;
+    setBusy(true);
     try{
       await api("settings",{method:"POST",body:JSON.stringify(settingsForm)});
       setModal(null);await refresh();notify("Business settings saved.");
@@ -633,9 +641,9 @@ export default function Home(){
       <label>Phone number<input value={settingsForm.phone} onChange={e=>setSettingsForm({...settingsForm,phone:e.target.value})}/></label>
       <label>Address<input value={settingsForm.address} onChange={e=>setSettingsForm({...settingsForm,address:e.target.value})}/></label>
       <label>Currency<select value={settingsForm.currency} onChange={e=>setSettingsForm({...settingsForm,currency:e.target.value})}><option value="NGN">NGN · Nigerian naira</option><option value="USD">USD · US dollar</option><option value="GBP">GBP · Pound sterling</option><option value="EUR">EUR · Euro</option></select></label>
-      <label>Low-stock alert threshold<input type="number" min="0" value={settingsForm.lowStockThreshold} onChange={e=>setSettingsForm({...settingsForm,lowStockThreshold:e.target.value})}/></label>
-      <label>Tax rate (%)<input type="number" min="0" value={settingsForm.taxRate} onChange={e=>setSettingsForm({...settingsForm,taxRate:e.target.value})}/></label>
-      <label>Service charge (%)<input type="number" min="0" value={settingsForm.serviceRate} onChange={e=>setSettingsForm({...settingsForm,serviceRate:e.target.value})}/></label>
+      <label>Low-stock alert threshold<input type="number" min="0" step="any" value={settingsForm.lowStockThreshold} onChange={e=>setSettingsForm({...settingsForm,lowStockThreshold:e.target.value})}/></label>
+      <label>Tax rate (%)<input type="number" min="0" max="100" step="0.1" value={settingsForm.taxRate} onChange={e=>setSettingsForm({...settingsForm,taxRate:e.target.value})}/></label>
+      <label>Service charge (%)<input type="number" min="0" max="100" step="0.1" value={settingsForm.serviceRate} onChange={e=>setSettingsForm({...settingsForm,serviceRate:e.target.value})}/></label>
       <label className="full-field">Receipt footer<input value={settingsForm.receiptFooter} onChange={e=>setSettingsForm({...settingsForm,receiptFooter:e.target.value})}/></label>
       {settingsForm.businessType==="restaurant"&&<label className="check-label full-field"><input type="checkbox" checked={settingsForm.hasTables} onChange={e=>setSettingsForm({...settingsForm,hasTables:e.target.checked})}/> Enable table service and floor plan</label>}
     </div>{error&&<p className="error-line">{error}</p>}<p className="fine-print">Turning off table service hides the floor plan. Existing table and order history is retained.</p><Button className="full" onClick={saveSettings} disabled={busy||!settingsForm.name.trim()}>Save business settings</Button></Modal>}
