@@ -155,7 +155,7 @@ async function postHandler(request: NextRequest, path: string[]) {
     const result = await transaction(async (client) => {
       const order = await client.query("INSERT INTO restora_orders (restaurant_id,table_id,order_type,customer_name,note,created_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *", [auth.restaurantId,data.tableId || null,data.orderType || "dine_in",String(data.customerName || ""),String(data.note || ""),auth.id]);
       for (const item of items) {
-        const product = await client.query("SELECT p.id,p.name,p.price,p.available,p.track_stock,p.stock_qty,COALESCE((SELECT sum(i.qty) FROM restora_order_items i JOIN restora_orders o ON o.id=i.order_id WHERE i.product_id=p.id AND o.restaurant_id=$2 AND o.closed_at IS NULL AND i.paid=false),0) AS reserved_qty FROM restora_products p WHERE p.id=$1 AND p.restaurant_id=$2 FOR SHARE OF p", [item.productId,auth.restaurantId]);
+        const product = await client.query("SELECT p.id,p.name,p.price,p.available,p.track_stock,p.stock_qty,COALESCE((SELECT sum(i.qty) FROM restora_order_items i JOIN restora_orders o ON o.id=i.order_id WHERE i.product_id=p.id AND o.restaurant_id=$2 AND o.closed_at IS NULL AND i.paid=false),0) AS reserved_qty FROM restora_products p WHERE p.id=$1 AND p.restaurant_id=$2 FOR UPDATE OF p", [item.productId,auth.restaurantId]);
         if (!product.rowCount || !product.rows[0].available) throw new Error("One of the selected items is no longer available.");
         const requestedQty=Math.max(1,Number(item.qty)||1);
         if(product.rows[0].track_stock&&Number(product.rows[0].stock_qty)-Number(product.rows[0].reserved_qty)<requestedQty)throw new Error(product.rows[0].name+" does not have enough available stock.");
@@ -174,7 +174,7 @@ async function postHandler(request: NextRequest, path: string[]) {
       const order = await client.query("SELECT id FROM restora_orders WHERE id=$1 AND restaurant_id=$2 AND closed_at IS NULL FOR UPDATE", [path[1],auth.restaurantId]);
       if (!order.rowCount) throw new Error("This order is already closed or does not exist.");
       for (const item of items) {
-        const product = await client.query("SELECT p.id,p.name,p.price,p.available,p.track_stock,p.stock_qty,COALESCE((SELECT sum(i.qty) FROM restora_order_items i JOIN restora_orders o ON o.id=i.order_id WHERE i.product_id=p.id AND o.restaurant_id=$2 AND o.closed_at IS NULL AND i.paid=false),0) AS reserved_qty FROM restora_products p WHERE p.id=$1 AND p.restaurant_id=$2 FOR SHARE OF p", [item.productId,auth.restaurantId]);
+        const product = await client.query("SELECT p.id,p.name,p.price,p.available,p.track_stock,p.stock_qty,COALESCE((SELECT sum(i.qty) FROM restora_order_items i JOIN restora_orders o ON o.id=i.order_id WHERE i.product_id=p.id AND o.restaurant_id=$2 AND o.closed_at IS NULL AND i.paid=false),0) AS reserved_qty FROM restora_products p WHERE p.id=$1 AND p.restaurant_id=$2 FOR UPDATE OF p", [item.productId,auth.restaurantId]);
         if (!product.rowCount || !product.rows[0].available) throw new Error("One of the selected items is no longer available.");
         const requestedQty=Math.max(1,Number(item.qty)||1);
         if(product.rows[0].track_stock&&Number(product.rows[0].stock_qty)-Number(product.rows[0].reserved_qty)<requestedQty)throw new Error(product.rows[0].name+" does not have enough available stock.");
