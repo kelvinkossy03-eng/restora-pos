@@ -185,6 +185,18 @@ async function postHandler(request: NextRequest, path: string[]) {
     await audit(auth,"order_created","order",result.id,{itemCount:items.length});
     return json({ ok:true,order:result },201);
   }
+  if (path[0] === "orders" && path[1] && path[2] === "cancel") {
+    if (!allowed(auth,["owner","admin","manager","cashier"])) return fail("Not allowed.",403);
+    const result=await transaction(async(client)=>{
+      const order=await client.query("SELECT id FROM restora_orders WHERE id=$1 AND restaurant_id=$2 AND closed_at IS NULL FOR UPDATE",[path[1],auth.restaurantId]);
+      if(!order.rowCount)throw Object.assign(new Error("This order is already closed or does not exist."),{status:409});
+      const cancelled=await client.query("SELECT count(*)::int AS count FROM restora_order_items WHERE order_id=$1 AND paid=false",[path[1]]);
+      await client.query("UPDATE restora_orders SET status='cancelled',closed_at=now(),updated_at=now() WHERE id=$1",[path[1]]);
+      return {cancelledItems:cancelled.rows[0].count};
+    });
+    await audit(auth,"order_cancelled","order",path[1],{cancelledItems:result.cancelledItems});
+    return json({ok:true,...result});
+  }
   if (path[0] === "orders" && path[1] && path[2] === "items") {
     if (!allowed(auth, ["owner","admin","manager","waiter","cashier"])) return fail("Not allowed.",403);
     const items = Array.isArray(data.items) ? data.items : [];
@@ -212,7 +224,7 @@ async function postHandler(request: NextRequest, path: string[]) {
     const tendered = breakdown.Cash + breakdown.Transfer + breakdown.POS;
     if (!data.orderId || !itemIds.length || tendered <= 0) return fail("Choose unpaid order items and enter a payment amount.");
     const result = await transaction(async (client) => {
-      const found = await client.query("SELECT i.* FROM restora_order_items i JOIN restora_orders o ON o.id=i.order_id WHERE o.id=$1 AND o.restaurant_id=$2 AND i.id=ANY($3::uuid[]) AND i.paid=false FOR UPDATE OF i", [data.orderId,auth.restaurantId,itemIds]);
+      const found = await client.query("SELECT i.* FROM restora_order_items i JOIN restora_orders o ON o.id=i.order_id WHERE o.id=$1 AND o.restaurant_id=$2 AND o.closed_at IS NULL AND i.id=ANY($3::uuid[]) AND i.paid=false FOR UPDATE OF i", [data.orderId,auth.restaurantId,itemIds]);
       if (found.rowCount !== itemIds.length) throw Object.assign(new Error("Some selected items were already paid or no longer belong to this order."),{status:409});
       const subtotal = found.rows.reduce((sum: number,item: any)=>sum+Number(item.price)*Number(item.qty),0);
       const discount = Math.max(0,Math.min(subtotal,Number(data.discount)||0));
