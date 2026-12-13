@@ -15,8 +15,11 @@ const audit = async (auth: Auth, action: string, entity: string, entityId = "", 
 };
 
 async function requireAuth(request: Request, roles?: string[]) {
-  const auth = await readSession(request) as Auth | null;
-  if (!auth) throw Object.assign(new Error("Sign in to continue."), { status: 401 });
+  const session = await readSession(request) as Auth | null;
+  if (!session) throw Object.assign(new Error("Sign in to continue."), { status: 401 });
+  const current = await query("SELECT id,restaurant_id,name,role FROM restora_users WHERE id=$1 AND restaurant_id=$2 AND active=true",[session.id,session.restaurantId]);
+  if (!current.rowCount) throw Object.assign(new Error("Your staff access has been disabled. Sign in again or contact your Director."), { status: 401 });
+  const auth:Auth={id:current.rows[0].id,restaurantId:current.rows[0].restaurant_id,name:current.rows[0].name,role:current.rows[0].role};
   if (roles && !allowed(auth, roles)) throw Object.assign(new Error("Your staff role does not have permission for this action."), { status: 403 });
   return auth;
 }
@@ -55,10 +58,11 @@ async function getHandler(request: NextRequest, path: string[]) {
     return json({ configured: true, needsSetup: result.rows[0].count === 0, restaurants: result.rows[0].count });
   }
   if (endpoint === "me") {
-    const auth = await readSession(request) as Auth | null;
-    if (!auth) return json({ user: null });
-    await initSchema();
-    return json({ user: { id: auth.id, name: auth.name, role: auth.role } });
+    const session = await readSession(request) as Auth | null;
+    if (!session) return json({ user: null });
+    const current = await query("SELECT id,name,role FROM restora_users WHERE id=$1 AND restaurant_id=$2 AND active=true",[session.id,session.restaurantId]);
+    if (!current.rowCount) return json({ user: null },200,{"Set-Cookie":sessionCookie("",true)});
+    return json({ user: { id: current.rows[0].id, name: current.rows[0].name, role: current.rows[0].role } });
   }
   const auth = await requireAuth(request);
   if (endpoint === "snapshot") {
