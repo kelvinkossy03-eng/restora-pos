@@ -52,14 +52,21 @@ export default function Home(){
   const [customer,setCustomer]=useState("");
   const [orderNote,setOrderNote]=useState("");
   const [itemNote,setItemNote]=useState("");
-  const [modal,setModal]=useState<"order"|"payment"|"product"|"category"|"table"|"staff"|"shift"|"receipt"|null>(null);
+  const [modal,setModal]=useState<"order"|"payment"|"product"|"category"|"table"|"staff"|"shift"|"receipt"|"settings"|null>(null);
   const [activeOrder,setActiveOrder]=useState<Order|null>(null);
   const [payItems,setPayItems]=useState<string[]>([]);
   const [payValues,setPayValues]=useState({cash:"",transfer:"",pos:"",discount:"0",tip:"0"});
   const [payReceipt,setPayReceipt]=useState<AnyRow|null>(null);
-  const [newProduct,setNewProduct]=useState({name:"",price:"",categoryId:"",station:"Kitchen",trackStock:false,stockQty:"0"});
-  const [newStaff,setNewStaff]=useState({name:"",username:"",role:"waiter",pin:""});
-  const [setup,setSetup]=useState({restaurantName:"",ownerName:"",username:"",password:"",email:"",phone:"",address:""});
+  const [newProduct,setNewProduct]=useState({name:"",sku:"",price:"",categoryId:"",station:"General",trackStock:true,stockQty:"0"});
+  const [editingProductId,setEditingProductId]=useState<string|null>(null);
+  const [categoryForm,setCategoryForm]=useState({name:""});
+  const [editingCategoryId,setEditingCategoryId]=useState<string|null>(null);
+  const [tableForm,setTableForm]=useState({label:"",section:"Main floor",seats:"4"});
+  const [editingTableId,setEditingTableId]=useState<string|null>(null);
+  const [editingStaffId,setEditingStaffId]=useState<string|null>(null);
+  const [settingsForm,setSettingsForm]=useState({name:"",phone:"",address:"",receiptFooter:"",taxRate:"0",serviceRate:"0",currency:"NGN",businessType:"restaurant",hasTables:false,lowStockThreshold:"5"});
+  const [newStaff,setNewStaff]=useState({name:"",username:"",role:"cashier",pin:""});
+  const [setup,setSetup]=useState({restaurantName:"",businessType:"restaurant",hasTables:false,ownerName:"",username:"",password:"",email:"",phone:"",address:""});
   const [login,setLogin]=useState({username:"",secret:"",method:"password"});
   const [showSignup,setShowSignup]=useState(false);
   const [editingOrderId,setEditingOrderId]=useState<string|null>(null);
@@ -96,6 +103,14 @@ export default function Home(){
 
   const role=String(session?.role||"");
   const restaurant=data?.restaurant||{};
+  const businessType=String(restaurant.business_type||"restaurant");
+  const isRestaurant=businessType==="restaurant";
+  const hasTableService=isRestaurant&&restaurant.has_tables===true;
+  const businessTypeLabel=({restaurant:"Restaurant",pharmacy:"Pharmacy",retail:"Retail store",supermarket:"Supermarket",other:"Business"} as Record<string,string>)[businessType]||"Business";
+  const productLabel=isRestaurant?"Menu item":"Product";
+  const productPlural=isRestaurant?"Menu & items":"Products & inventory";
+  const roleLabel=role==="owner"?"Director":role==="admin"?"Admin":role.charAt(0).toUpperCase()+role.slice(1);
+
   const products:Product[]=data?.products||[];
   const categories:AnyRow[]=data?.categories||[];
   const tables:AnyRow[]=data?.tables||[];
@@ -119,14 +134,14 @@ export default function Home(){
   const readyCount=displayOrders.reduce((n,o)=>n+o.items.filter(i=>!i.paid&&i.status==="ready").length,0);
   const todaySales=Number(data?.sales?.total||0);
   const selectedProducts=products.filter(p=>p.available&&(!category||category==="all"||p.category_id===category)&&p.name.toLowerCase().includes(queryText.toLowerCase()));
-  const canManage=["owner","manager"].includes(role);
+  const canManage=["owner","admin","manager"].includes(role);
   const nav: Array<{id:Tab;label:string;icon:any;roles:string[]}>=[
-    {id:"pos" as Tab,label:"Orders",icon:ShoppingBag,roles:["owner","manager","waiter"]},
-    {id:"kitchen" as Tab,label:"Kitchen",icon:ChefHat,roles:["owner","manager","waiter","kitchen"]},
-    {id:"cashier" as Tab,label:"Cashier",icon:Wallet,roles:["owner","manager","cashier"]},
-    {id:"reports" as Tab,label:"Reports",icon:BarChart3,roles:["owner","manager","cashier"]},
-    {id:"manage" as Tab,label:"Manage",icon:Settings,roles:["owner","manager"]}
-  ].filter(item=>item.roles.includes(role));
+    {id:"pos" as Tab,label:isRestaurant?"Orders":"Sales",icon:ShoppingBag,roles:["owner","admin","manager","waiter","cashier"]},
+    {id:"kitchen" as Tab,label:"Kitchen",icon:ChefHat,roles:["owner","admin","manager","waiter","kitchen"]},
+    {id:"cashier" as Tab,label:isRestaurant?"Cashier":"Checkout",icon:Wallet,roles:["owner","admin","manager","cashier","waiter"]},
+    {id:"reports" as Tab,label:"Reports",icon:BarChart3,roles:["owner","admin","manager","cashier"]},
+    {id:"manage" as Tab,label:"Admin",icon:Settings,roles:["owner","admin","manager"]}
+  ].filter(item=>item.roles.includes(role)&&(item.id!=="kitchen"||isRestaurant));
 
   const notify=(message:string)=>setNotice(message);
   const logout=async()=>{try{await api("auth/logout",{method:"POST",body:"{}"})}catch{}setSession(null);setData(null);setTab("pos");setCart([]);};
