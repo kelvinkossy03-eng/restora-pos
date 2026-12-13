@@ -140,7 +140,7 @@ async function postHandler(request: NextRequest, path: string[]) {
     }
     await query("DELETE FROM restora_login_attempts WHERE username=$1",[username]);
     const token = await issueSession(user as { id: string; restaurant_id: string; role: string; name: string });
-    await query("INSERT INTO restora_audit_events (restaurant_id,user_id,action,entity) VALUES ($1,$2,'login','session')", [user.restaurant_id,user.id]);
+    await audit({id:user.id,restaurantId:user.restaurant_id,name:user.name,role:user.role},"login","session");
     return json({ ok: true, user: { id:user.id,name:user.name,role:user.role } }, 200, { "Set-Cookie": sessionCookie(token) });
   }
   if (endpoint === "auth/logout") return json({ ok: true }, 200, { "Set-Cookie": sessionCookie("",true) });
