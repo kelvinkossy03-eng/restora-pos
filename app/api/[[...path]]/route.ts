@@ -164,9 +164,9 @@ async function postHandler(request: NextRequest, path: string[]) {
       const order = await client.query("INSERT INTO restora_orders (restaurant_id,table_id,order_type,customer_name,note,created_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *", [auth.restaurantId,tableId,orderType,String(data.customerName || ""),String(data.note || ""),auth.id]);
       for (const item of items) {
         const product = await client.query("SELECT p.id,p.name,p.price,p.available,p.track_stock,p.stock_qty,COALESCE((SELECT sum(i.qty) FROM restora_order_items i JOIN restora_orders o ON o.id=i.order_id WHERE i.product_id=p.id AND o.restaurant_id=$2 AND o.closed_at IS NULL AND i.paid=false),0) AS reserved_qty FROM restora_products p WHERE p.id=$1 AND p.restaurant_id=$2 FOR UPDATE OF p", [item.productId,auth.restaurantId]);
-        if (!product.rowCount || !product.rows[0].available) throw new Error("One of the selected items is no longer available.");
+        if (!product.rowCount || !product.rows[0].available) throw Object.assign(new Error("One of the selected items is no longer available."),{status:409});
         const requestedQty=Math.max(1,Number(item.qty)||1);
-        if(product.rows[0].track_stock&&Number(product.rows[0].stock_qty)-Number(product.rows[0].reserved_qty)<requestedQty)throw new Error(product.rows[0].name+" does not have enough available stock.");
+        if(product.rows[0].track_stock&&Number(product.rows[0].stock_qty)-Number(product.rows[0].reserved_qty)<requestedQty)throw Object.assign(new Error(product.rows[0].name+" does not have enough available stock."),{status:409});
         await client.query("INSERT INTO restora_order_items (order_id,product_id,name,price,qty,note,plate,status) VALUES ($1,$2,$3,$4,$5,$6,$7,'pending')", [order.rows[0].id,product.rows[0].id,product.rows[0].name,product.rows[0].price,requestedQty,String(item.note||""),Math.max(1,Number(item.plate)||1)]);
       }
       return order.rows[0];
@@ -180,7 +180,7 @@ async function postHandler(request: NextRequest, path: string[]) {
     if (!items.length) return fail("Add at least one menu item.");
     const result = await transaction(async (client) => {
       const order = await client.query("SELECT id FROM restora_orders WHERE id=$1 AND restaurant_id=$2 AND closed_at IS NULL FOR UPDATE", [path[1],auth.restaurantId]);
-      if (!order.rowCount) throw new Error("This order is already closed or does not exist.");
+      if (!order.rowCount) throw Object.assign(new Error("This order is already closed or does not exist."),{status:409});
       for (const item of items) {
         const product = await client.query("SELECT p.id,p.name,p.price,p.available,p.track_stock,p.stock_qty,COALESCE((SELECT sum(i.qty) FROM restora_order_items i JOIN restora_orders o ON o.id=i.order_id WHERE i.product_id=p.id AND o.restaurant_id=$2 AND o.closed_at IS NULL AND i.paid=false),0) AS reserved_qty FROM restora_products p WHERE p.id=$1 AND p.restaurant_id=$2 FOR UPDATE OF p", [item.productId,auth.restaurantId]);
         if (!product.rowCount || !product.rows[0].available) throw new Error("One of the selected items is no longer available.");
@@ -202,7 +202,7 @@ async function postHandler(request: NextRequest, path: string[]) {
     if (!data.orderId || !itemIds.length || tendered <= 0) return fail("Choose unpaid order items and enter a payment amount.");
     const result = await transaction(async (client) => {
       const found = await client.query("SELECT i.* FROM restora_order_items i JOIN restora_orders o ON o.id=i.order_id WHERE o.id=$1 AND o.restaurant_id=$2 AND i.id=ANY($3::uuid[]) AND i.paid=false FOR UPDATE OF i", [data.orderId,auth.restaurantId,itemIds]);
-      if (found.rowCount !== itemIds.length) throw new Error("Some selected items were already paid or no longer belong to this order.");
+      if (found.rowCount !== itemIds.length) throw Object.assign(new Error("Some selected items were already paid or no longer belong to this order."),{status:409});
       const subtotal = found.rows.reduce((sum: number,item: any)=>sum+Number(item.price)*Number(item.qty),0);
       const discount = Math.max(0,Math.min(subtotal,Number(data.discount)||0));
       const tip = Math.max(0,Number(data.tip)||0);
@@ -213,7 +213,7 @@ async function postHandler(request: NextRequest, path: string[]) {
       const tax=Math.round(taxableBase*taxRate)/100;
       const service=Math.round(taxableBase*serviceRate)/100;
       const due = Math.round((taxableBase+tax+service+tip)*100)/100;
-      if (Math.abs(tendered-due) > 0.01) throw new Error("Payment must equal the selected items' total after discount, tax, service charge and tip. Amount due: "+due);
+      if (Math.abs(tendered-due) > 0.01) throw Object.assign(new Error("Payment must equal the selected items' total after discount, tax, service charge and tip. Amount due: "+due),{status:400});
       const payment = await client.query("INSERT INTO restora_payments (restaurant_id,order_id,amount,method,breakdown,discount,tip,tax_amount,service_amount,reference,created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id", [auth.restaurantId,data.orderId,due,Object.entries(breakdown).filter((entry)=>entry[1]>0).map((entry)=>entry[0]).join("+"),JSON.stringify(breakdown),discount,tip,tax,service,String(data.reference||""),auth.id]);
       let allocated=0;
       for (let index=0;index<found.rows.length;index++) {
