@@ -27,7 +27,7 @@ async function api(path:string, options:RequestInit={}) {
   return data;
 }
 
-function BrandMark(){return <div className="brand-mark"><span>R</span><i></i></div>}
+function BrandMark(){return <span className="brand-mark" aria-label="Restora"><svg viewBox="0 0 48 48" role="img" aria-hidden="true"><path d="M13 36V12h12c6.5 0 10 3.1 10 8.2S31.5 29 25 29H13m12 0 10 8" fill="none" stroke="currentColor" strokeWidth="4.2" strokeLinecap="square" strokeLinejoin="round"/><circle cx="35" cy="12" r="3.2" fill="#ff765d"/></svg></span>}
 function PencilIcon(){return <Pencil size={15}/>}
 function TrashIcon(){return <Trash2 size={15}/>}
 const roleName=(role:string)=>role==="owner"?"Director":role==="admin"?"Admin":role==="manager"?"Manager":role==="waiter"?"Sales staff":role==="kitchen"?"Kitchen staff":role==="cashier"?"Cashier":role;
@@ -325,17 +325,47 @@ export default function Home(){
   }
 
   if(needsSetup||showSignup){
-    return <main className="auth-shell"><div className="auth-brand"><BrandMark/><span>RESTORA <b>POS</b></span></div><section className="auth-card wide-auth"><span className="eyebrow">NEW BUSINESS · GET STARTED</span><h1>Set up your business workspace.</h1><p className="muted">Choose the kind of business you run. Restora creates a private workspace for your products, stock, team, sales and reports. You can change these settings later.</p><div className="form-grid">
-      <label>Business name<input value={setup.restaurantName} onChange={e=>setSetup({...setup,restaurantName:e.target.value})} placeholder="e.g. Village Kitchen or Kosi Pharmacy"/></label>
-      <label>Business type<select value={setup.businessType} onChange={e=>setSetup({...setup,businessType:e.target.value,hasTables:e.target.value==="restaurant"?setup.hasTables:false})}><option value="restaurant">Restaurant / food service</option><option value="pharmacy">Pharmacy</option><option value="retail">Retail store</option><option value="supermarket">Supermarket / mini-mart</option><option value="other">Other business</option></select></label>
-      <label>Your full name<input value={setup.ownerName} onChange={e=>setSetup({...setup,ownerName:e.target.value})} placeholder="Owner / Director name"/></label>
-      <label>Owner email<input type="email" value={setup.email} onChange={e=>setSetup({...setup,email:e.target.value})} placeholder="you@example.com"/></label>
-      <label>Login username<input value={setup.username} onChange={e=>setSetup({...setup,username:e.target.value})} placeholder="Choose a unique username"/></label>
-      <label>Password<input type="password" value={setup.password} onChange={e=>setSetup({...setup,password:e.target.value})} placeholder="At least 8 characters"/></label>
-      <label>Phone number<input value={setup.phone} onChange={e=>setSetup({...setup,phone:e.target.value})} placeholder="Business phone"/></label>
-      <label>Business address<input value={setup.address} onChange={e=>setSetup({...setup,address:e.target.value})} placeholder="Business address"/></label>
-      {setup.businessType==="restaurant"&&<label className="check-label setup-toggle"><input type="checkbox" checked={setup.hasTables} onChange={e=>setSetup({...setup,hasTables:e.target.checked})}/> This business uses table service</label>}
-    </div>{error&&<p className="error-line">{error}</p>}<Button onClick={createRestaurant} disabled={busy||!setup.restaurantName||!setup.ownerName||!setup.email||!setup.username||setup.password.length<8}>{busy?"Creating workspace…":"Create business workspace"} <ArrowRight size={17}/></Button><p className="fine-print">Your workspace is private. Add your products, prices, staff and optional service features after signup.</p>{!needsSetup&&<button className="text-btn" onClick={()=>setShowSignup(false)}>Back to sign in</button>}</section></main>;
+    return <main className="brand-auth-shell">
+      <aside className="brand-auth-aside">
+        <div className="brand-auth-lockup"><BrandMark/><div><b>restora</b><span>POINT OF SALE</span></div></div>
+        <div className="brand-auth-manifesto">
+          <span className="brand-auth-kicker">THE SERVICE OPERATING SYSTEM</span>
+          <h1>Every shift.<br/><em>Under control.</em></h1>
+          <p>One clear view of orders, people, stock and payments. Built for the pace of real businesses.</p>
+          <div className="brand-auth-capabilities"><span>01 / SERVICE</span><span>02 / INVENTORY</span><span>03 / CONTROL</span></div>
+        </div>
+        <div className="brand-auth-foot"><span>RESTORA SYSTEMS</span><span>BUILT FOR THE WORK THAT MOVES BUSINESS.</span></div>
+      </aside>
+      <section className="brand-auth-form">
+        <div className="brand-auth-mobile-lockup"><BrandMark/><b>restora <i>POS</i></b></div>
+        <div className="brand-auth-form-inner">
+          <span className="entry-kicker">NEW WORKSPACE / 01</span>
+          <h2>Set up your business.</h2>
+          <p className="brand-auth-description">Create a private operating space for your team. Your business type shapes the tools and workflows you start with.</p>
+          <div className="business-type-rail">
+            <span className={setup.businessType==="restaurant"?"selected":""}>Hospitality</span>
+            <span className={setup.businessType==="pharmacy"?"selected":""}>Pharmacy</span>
+            <span className={["retail","supermarket"].includes(setup.businessType)?"selected":""}>Retail</span>
+            <span className={setup.businessType==="other"?"selected":""}>Other</span>
+          </div>
+          <div className="form-grid">
+            <label>Business name<input value={setup.restaurantName} onChange={e=>setSetup({...setup,restaurantName:e.target.value})} placeholder="e.g. Village Kitchen or Kosi Pharmacy"/></label>
+            <label>Business type<select value={setup.businessType} onChange={e=>setSetup({...setup,businessType:e.target.value,hasTables:e.target.value==="restaurant"?setup.hasTables:false})}><option value="restaurant">Restaurant / food service</option><option value="pharmacy">Pharmacy</option><option value="retail">Retail store</option><option value="supermarket">Supermarket / mini-mart</option><option value="other">Other business</option></select></label>
+            <label>Your full name<input value={setup.ownerName} onChange={e=>setSetup({...setup,ownerName:e.target.value})} placeholder="Owner / Director name"/></label>
+            <label>Owner email<input type="email" value={setup.email} onChange={e=>setSetup({...setup,email:e.target.value})} placeholder="you@example.com"/></label>
+            <label>Login username<input value={setup.username} onChange={e=>setSetup({...setup,username:e.target.value})} placeholder="Choose a unique username"/></label>
+            <label>Password<input type="password" value={setup.password} onChange={e=>setSetup({...setup,password:e.target.value})} placeholder="At least 8 characters"/></label>
+            <label>Phone number<input value={setup.phone} onChange={e=>setSetup({...setup,phone:e.target.value})} placeholder="Business phone"/></label>
+            <label>Business address<input value={setup.address} onChange={e=>setSetup({...setup,address:e.target.value})} placeholder="Business address"/></label>
+            {setup.businessType==="restaurant"&&<label className="check-label setup-toggle"><input type="checkbox" checked={setup.hasTables} onChange={e=>setSetup({...setup,hasTables:e.target.checked})}/> This business uses table service</label>}
+          </div>
+          {error&&<p className="error-line">{error}</p>}
+          <Button className="brand-auth-submit" onClick={createRestaurant} disabled={busy||!setup.restaurantName||!setup.ownerName||!setup.email||!setup.username||setup.password.length<8}>{busy?"Creating workspace…":"Create workspace"} <ArrowRight size={17}/></Button>
+          <p className="fine-print">Your workspace is private. Products, prices, staff and service areas can be configured after setup.</p>
+          {!needsSetup&&<button className="text-btn" onClick={()=>setShowSignup(false)}>Already have a workspace? Sign in</button>}
+        </div>
+      </section>
+    </main>;
   }
 
   if(!session){
@@ -394,61 +424,99 @@ export default function Home(){
     </main>;
   }
 
-  const navContent = <><div className="nav-brand"><BrandMark/><div>RESTORA <span>POS</span><small>POINT OF SALE</small></div></div><div className="nav-label">WORKSPACE</div>{nav.map(item=>{const Icon=item.icon;return <button key={item.id} className={"side-link "+(tab===item.id?"active":"")} onClick={()=>setTab(item.id)}><Icon size={18}/><span>{item.label}</span>{item.id==="kitchen"&&readyCount>0&&<em>{readyCount}</em>}</button>})}<div className="nav-bottom"><div className="connection"><i></i><span>Cloud workspace connected</span></div><div className="user-chip"><div className="avatar">{String(session.name||"U").slice(0,1).toUpperCase()}</div><div><b>{session.name}</b><small>{roleLabel}</small></div><button title="Sign out" onClick={logout}><LogOut size={17}/></button></div></div></>;
+  const navContent = <>
+    <div className="nav-brand"><BrandMark/><div><b>restora</b><span>POINT OF SALE</span></div><em>01</em></div>
+    <div className="nav-label">YOUR WORKSPACE</div>
+    <div className="nav-links">{nav.map((item,index)=>{const Icon=item.icon;return <button key={item.id} className={"side-link "+(tab===item.id?"active":"")} onClick={()=>setTab(item.id)}><span className="side-link-index">{String(index+1).padStart(2,"0")}</span><Icon size={18}/><span>{item.label}</span>{item.id==="kitchen"&&readyCount>0&&<em>{readyCount}</em>}</button>})}</div>
+    <div className="nav-bottom">
+      <div className="connection"><i></i><span>All systems operational</span></div>
+      <div className="user-chip"><div className="avatar">{String(session.name||"U").slice(0,1).toUpperCase()}</div><div><b>{session.name}</b><small>{roleLabel} · {restaurant.name||businessTypeLabel}</small></div><button title="Sign out" onClick={logout}><LogOut size={17}/></button></div>
+      <div className="sidebar-signature">RESTORA / SERVICE IN RHYTHM</div>
+    </div>
+  </>;
 
   return <div className="app-shell">
     <aside className="sidebar">{navContent}</aside>
     <main className="main-area">
-      <header className="topbar"><div className="mobile-brand"><BrandMark/><b>RESTORA <span>POS</span></b></div><div className="breadcrumb"><span>Workspace</span><ArrowRight size={13}/><b>{nav.find(n=>n.id===tab)?.label||"Orders"}</b></div><div className="top-actions"><span className="live-pill"><i></i> Live sync</span><button className="icon-btn" onClick={refresh} title="Refresh"><RefreshCw size={17}/></button><button className="profile-btn" onClick={logout}><div className="avatar">{String(session.name||"U").slice(0,1).toUpperCase()}</div><span>{session.name}</span><ChevronDown size={14}/></button></div></header>
+      <header className="topbar">
+        <div className="mobile-brand"><BrandMark/><span className="mobile-brand-word">restora <b>POS</b></span><small>{restaurant.name||businessTypeLabel}</small></div>
+        <div className="breadcrumb"><span>{restaurant.name||businessTypeLabel}</span><span className="breadcrumb-slash">/</span><b>{nav.find(n=>n.id===tab)?.label||"Orders"}</b></div>
+        <div className="top-actions"><span className="live-pill"><i></i> CONNECTED</span><button className="icon-btn" onClick={refresh} title="Refresh workspace"><RefreshCw size={17}/></button><button className="profile-btn" onClick={logout}><div className="avatar">{String(session.name||"U").slice(0,1).toUpperCase()}</div><span>{session.name}</span><ChevronDown size={14}/></button></div>
+      </header>
 
       {error&&<div className="alert-bar"><span>{error}</span><button onClick={()=>setError("")}><X size={16}/></button></div>}
-      {tab==="pos"&&<section className="page service-home">
-        <div className="service-hero">
-          <div className="service-hero-copy">
-            <span className="eyebrow">{isRestaurant?"SERVICE FLOOR":"BUSINESS OPERATIONS"} · {String(restaurant.name||businessTypeLabel).toUpperCase()}</span>
-            <h1>{isRestaurant?"Let’s run service.":"Ready for the next sale."}</h1>
-            <p>{hasTableService?"Your floor at a glance. Pick a table or start a takeaway order.":"Your business at a glance. Start a sale or manage your catalogue."}</p>
-          </div>
-          <Button onClick={()=>startOrder(null,"takeaway")}><Plus size={17}/> {isRestaurant?"New takeaway":"New sale"}</Button>
-        </div>
-        <div className="service-kpis">
-          <article className="service-kpi"><span className="kpi-icon"><ShoppingBag size={17}/></span><div><small>Open orders</small><b>{displayOrders.length}</b><em>Live tickets</em></div></article>
-          {hasTableService?<article className="service-kpi"><span className="kpi-icon"><Table2 size={17}/></span><div><small>Free tables</small><b>{freeTableCount}<span> / {tables.length}</span></b><em>Ready for guests</em></div></article>:<article className="service-kpi"><span className="kpi-icon"><Package size={17}/></span><div><small>Active catalogue</small><b>{products.filter(p=>p.available).length}</b><em>{products.filter(p=>p.track_stock&&Number(p.stock_qty)<=Number(restaurant.low_stock_threshold??5)).length} low-stock alerts</em></div></article>}
-          <article className="service-kpi"><span className="kpi-icon"><CircleDollarSign size={17}/></span><div><small>Sales today</small><b className="kpi-money">{formatMoney(todaySales)}</b><em>Collected payments</em></div></article>
-        </div>
-        {!hasTableService&&<div className="floor-section quick-sale-panel"><div className="floor-section-head"><div><span className="eyebrow">{businessTypeLabel.toUpperCase()} WORKSPACE</span><h2>Start selling</h2><p>No table layout is required. Use the catalogue to add products and take payments.</p></div><Button onClick={()=>startOrder(null,"takeaway")}><Plus size={16}/> Start a sale</Button></div><div className="quick-sale-stats"><span><Package size={16}/> {products.filter(p=>p.available).length} active items</span><span><AlertTriangle size={16}/> {products.filter(p=>p.available&&p.track_stock&&Number(p.stock_qty)<=Number(restaurant.low_stock_threshold??5)).length} stock alerts</span><button className="text-btn" onClick={()=>setTab("manage")}>Manage catalogue <ArrowRight size={14}/></button></div></div>}
-        {hasTableService&&<div className="floor-section">
-          <div className="floor-section-head"><div><span className="eyebrow">DINING ROOM</span><h2>Your tables</h2><p>{occupiedTableIds.size} occupied · {freeTableCount} available · {readyTableCount} with ready food</p></div>{canManage&&<button className="floor-add-table" onClick={()=>openTableForm()}><Plus size={16}/> Add table</button>}</div>
-          <div className="floor-toolbar">
-            <label className="floor-search"><Search size={16}/><input value={tableSearch} onChange={e=>setTableSearch(e.target.value)} placeholder="Find a table…"/>{tableSearch&&<button onClick={()=>setTableSearch("")} aria-label="Clear search"><X size={14}/></button>}</label>
-            <div className="floor-filters" role="group" aria-label="Filter tables">
-              <button className={tableFilter==="all"?"active":""} onClick={()=>setTableFilter("all")}>All <span>{tables.length}</span></button>
-              <button className={tableFilter==="available"?"active":""} onClick={()=>setTableFilter("available")}>Available <span>{freeTableCount}</span></button>
-              <button className={tableFilter==="occupied"?"active":""} onClick={()=>setTableFilter("occupied")}>Occupied <span>{occupiedTableIds.size}</span></button>
-              <button className={tableFilter==="ready"?"active":""} onClick={()=>setTableFilter("ready")}>Food ready <span>{readyTableCount}</span></button>
+      {tab==="pos"&&<section className="page restora-dashboard">
+        <div className="restora-dashboard-intro">
+          <div className="dashboard-brandline"><span className="dashboard-context-mark"><BrandMark/></span><div><b>{String(restaurant.name||businessTypeLabel).toUpperCase()}</b><small>{businessTypeLabel.toUpperCase()} WORKSPACE / LIVE OPERATIONS</small></div></div>
+          <div className="dashboard-intro-grid">
+            <div className="dashboard-headline">
+              <span className="dashboard-kicker">SERVICE CONTROL / TODAY</span>
+              <h1>Service,<br/><em>in rhythm.</em></h1>
+              <p>Everything moving through your business, in one clear view. Pick up where the work is.</p>
+            </div>
+            <div className="dashboard-start">
+              <div className="dashboard-start-top"><span>QUICK ACTION</span><span className="dashboard-start-signal"><i/> READY</span></div>
+              <div className="dashboard-start-copy"><b>{hasTableService?"Start a new order":"Start a new sale"}</b><small>{hasTableService?"Open a table or create takeaway.":"Choose items and move to checkout."}</small></div>
+              <Button onClick={()=>startOrder(null,"takeaway")}><Plus size={18}/> {isRestaurant?"New takeaway":"New sale"}</Button>
             </div>
           </div>
-          <div className="floor-grid">
-            {visibleTables.map(t=>{
-              const order=displayOrders.find(o=>o.table_id===t.id);
-              const count=order?unpaid(order).length:0;
-              const state=order?(order.items.some(i=>!i.paid&&i.status==="ready")?"ready":order.items.find(i=>!i.paid)?.status||"pending"):"free";
-              const cls=order?(state==="ready"?"ready":"occupied"):"available";
-              return <button key={t.id} className={"floor-table "+cls} onClick={()=>startOrder(t.id,"dine_in",order?.id||null)}>
-                <div className="floor-table-top"><span className="floor-table-symbol"><Table2 size={17}/></span><span className={"floor-state "+cls}><i/>{order?(state==="ready"?"Food ready":"Occupied"):"Available"}</span></div>
-                <strong>{t.label}</strong>
-                {order?<><span className="floor-table-detail">{count} unpaid items · {order.customer_name||"Walk-in"}</span><span className="floor-table-total">{formatMoney(orderTotal(order))}</span></>:<span className="floor-table-detail">{t.seats||4} seats · Tap to open</span>}
-                <span className="floor-table-action">{order?"View order":"Start order"} <ArrowRight size={14}/></span>
-              </button>;
-            })}
-            {canManage&&<button className="floor-table floor-add-card" onClick={()=>openTableForm()}><span className="floor-add-circle"><Plus size={20}/></span><strong>Add a table</strong><span className="floor-table-detail">Set up another dining space</span></button>}
-            {visibleTables.length===0&&!canManage&&<div className="empty-state floor-empty"><Table2 size={22}/><b>No tables match this filter</b><span>Try another filter or search.</span></div>}
-          </div>
-        </div>}
-        <div className="active-orders-section">
-          <div className="floor-section-head compact"><div><span className="eyebrow">IN PROGRESS</span><h2>Active orders</h2><p>Recent tickets moving through service.</p></div><button className="text-btn" onClick={()=>setTab(isRestaurant?"kitchen":"cashier")}>{isRestaurant?"Kitchen queue":"Open checkout"} <ArrowRight size={15}/></button></div>
-          <div className="ticket-list">{displayOrders.slice(0,5).map(order=><button className="ticket-row" key={order.id} onClick={()=>{setActiveOrder(order);setTab("cashier")}}><div className="ticket-icon"><Utensils size={18}/></div><div className="ticket-name"><b>{order.table_label||"Takeaway"}</b><small>{order.customer_name||"Walk-in"} · {unpaid(order).length} items · {dateTime(order.created_at)}</small></div><span className={"status-tag "+statusTone(order.items.find(i=>!i.paid)?.status||"pending")}>{order.items.find(i=>!i.paid)?.status||"pending"}</span><b>{formatMoney(orderTotal(order))}</b></button>)}{displayOrders.length===0&&<div className="empty-state"><ShoppingBag size={22}/><b>No active orders</b><span>Start a table order or create a takeaway ticket.</span></div>}</div>
+          <div className="dashboard-rule"><span>01</span><i/><span>THE FLOOR, RIGHT NOW</span></div>
         </div>
+
+        <div className="ops-strip">
+          <article className="ops-stat ops-stat-primary"><div className="ops-stat-label"><span>01</span><small>OPEN ORDERS</small></div><b>{String(displayOrders.length).padStart(2,"0")}</b><p>{displayOrders.length===1?"One ticket in progress":displayOrders.length+" live tickets"}</p></article>
+          {hasTableService?<article className="ops-stat"><div className="ops-stat-label"><span>02</span><small>FREE TABLES</small></div><b>{String(freeTableCount).padStart(2,"0")}<i> / {tables.length}</i></b><p>{occupiedTableIds.size} currently occupied</p></article>:<article className="ops-stat"><div className="ops-stat-label"><span>02</span><small>ACTIVE ITEMS</small></div><b>{String(products.filter(p=>p.available).length).padStart(2,"0")}</b><p>{products.filter(p=>p.available&&p.track_stock&&Number(p.stock_qty)<=Number(restaurant.low_stock_threshold??5)).length} stock alerts</p></article>}
+          <article className="ops-stat"><div className="ops-stat-label"><span>03</span><small>COLLECTED TODAY</small></div><b className="ops-stat-money">{formatMoney(todaySales)}</b><p>Recorded payments</p></article>
+          <article className="ops-stat ops-stat-status"><div className="ops-stat-label"><span>04</span><small>IN THE KITCHEN</small></div><b>{String(kitchenOrders.length).padStart(2,"0")}</b><p><span className="ready-indicator"/> {readyCount} ready to serve</p></article>
+        </div>
+
+        {!hasTableService&&<div className="retail-start-panel"><div><span className="dashboard-kicker">{businessTypeLabel.toUpperCase()} / SALES DESK</span><h2>Keep the line moving.</h2><p>Open a sale, search your catalogue and collect payment without a table layout.</p></div><Button onClick={()=>startOrder(null,"takeaway")}><Plus size={17}/> Start selling</Button></div>}
+
+        {hasTableService&&<section className="restora-floor">
+          <div className="restora-section-heading"><div><span className="section-index">02 / FLOOR MAP</span><h2>Dining room</h2><p>{occupiedTableIds.size} occupied <i/> {freeTableCount} available <i/> {readyTableCount} with food ready</p></div><div className="floor-heading-actions">{canManage&&<button className="restora-add-table" onClick={()=>openTableForm()}><Plus size={16}/> Add table</button>}</div></div>
+          <div className="restora-floor-tools">
+            <label className="restora-table-search"><Search size={17}/><input value={tableSearch} onChange={e=>setTableSearch(e.target.value)} placeholder="Find a table or section…"/>{tableSearch&&<button onClick={()=>setTableSearch("")} aria-label="Clear search"><X size={14}/></button>}</label>
+            <div className="restora-filters" role="group" aria-label="Filter tables">
+              <button className={tableFilter==="all"?"active":""} onClick={()=>setTableFilter("all")}>All <b>{tables.length}</b></button>
+              <button className={tableFilter==="available"?"active":""} onClick={()=>setTableFilter("available")}>Available <b>{freeTableCount}</b></button>
+              <button className={tableFilter==="occupied"?"active":""} onClick={()=>setTableFilter("occupied")}>Occupied <b>{occupiedTableIds.size}</b></button>
+              <button className={tableFilter==="ready"?"active":""} onClick={()=>setTableFilter("ready")}>Ready <b>{readyTableCount}</b></button>
+            </div>
+          </div>
+          <div className="restora-floor-zones">
+            {Array.from(new Set(visibleTables.map(t=>String(t.section||"Main floor")))).map((sectionName,sectionIndex)=><section className="restora-floor-zone" key={sectionName}>
+              <div className="restora-zone-heading"><span>{String(sectionIndex+1).padStart(2,"0")} <b>{sectionName}</b></span><small>{visibleTables.filter(t=>String(t.section||"Main floor")===sectionName).length} TABLES</small></div>
+              <div className="restora-table-grid">
+                {visibleTables.filter(t=>String(t.section||"Main floor")===sectionName).map(t=>{
+                  const order=displayOrders.find(o=>o.table_id===t.id);
+                  const count=order?unpaid(order).length:0;
+                  const state=order?(order.items.some(i=>!i.paid&&i.status==="ready")?"ready":order.items.find(i=>!i.paid)?.status||"pending"):"free";
+                  const cls=order?(state==="ready"?"ready":"occupied"):"available";
+                  return <button key={t.id} className={"restora-table "+cls} onClick={()=>startOrder(t.id,"dine_in",order?.id||null)}>
+                    <div className="restora-table-top"><span className="restora-table-mark"><Table2 size={16}/></span><span className={"restora-state "+cls}><i/>{order?(state==="ready"?"READY TO SERVE":"IN SERVICE"):"AVAILABLE"}</span></div>
+                    <strong>{t.label}</strong>
+                    <span className="restora-table-detail">{order?count+" open lines · "+(order.customer_name||"Walk-in guest"):String(t.seats||4)+" covers · Tap to open"}</span>
+                    <div className="restora-table-foot"><b>{order?formatMoney(orderTotal(order)):"Ready for guests"}</b><span>{order?"View ticket":"Start order"} <ArrowRight size={15}/></span></div>
+                  </button>;
+                })}
+              </div>
+            </section>)}
+            {visibleTables.length===0&&<div className="restora-no-tables"><Table2 size={22}/><b>No tables in this view.</b><span>Change the filter or search for another table.</span></div>}
+          </div>
+        </section>}
+
+        <section className="restora-live-work">
+          <div className="restora-section-heading compact"><div><span className="section-index">03 / LIVE WORK</span><h2>On the move</h2><p>Tickets that still need attention.</p></div><button className="restora-text-link" onClick={()=>setTab(isRestaurant?"kitchen":"cashier")}>{isRestaurant?"Open kitchen":"Open checkout"} <ArrowRight size={15}/></button></div>
+          <div className="restora-ticket-list">
+            {displayOrders.slice(0,6).map((order,index)=><button className="restora-ticket-row" key={order.id} onClick={()=>{setActiveOrder(order);setTab("cashier")}}>
+              <span className="restora-ticket-index">{String(index+1).padStart(2,"0")}</span>
+              <span className="restora-ticket-main"><b>{order.table_label||"Takeaway"}</b><small>{order.customer_name||"Walk-in"} · {unpaid(order).length} items · {dateTime(order.created_at)}</small></span>
+              <span className={"restora-ticket-status "+statusTone(order.items.find(i=>!i.paid)?.status||"pending")}>{order.items.find(i=>!i.paid)?.status||"pending"}</span>
+              <strong>{formatMoney(orderTotal(order))}</strong><ArrowRight size={16}/>
+            </button>)}
+            {displayOrders.length===0&&<div className="restora-live-empty"><span className="empty-orbit"><Check size={22}/></span><div><b>The floor is clear.</b><small>New tickets will appear here as soon as your team starts service.</small></div><button onClick={()=>startOrder(null,"takeaway")}>Create first order <ArrowRight size={15}/></button></div>}
+          </div>
+        </section>
       </section>}
 
       {tab==="kitchen"&&<section className="page"><div className="page-heading"><div><span className="eyebrow">KITCHEN DISPLAY</span><h1>Kitchen tickets.</h1><p>Work through the queue. Updates reach waiter and cashier screens.</p></div><div className="queue-count"><b>{kitchenOrders.length}</b><span>Active tickets</span></div></div><div className="kanban"><div className="kanban-column"><div className="column-head"><span className="column-dot pending-dot"/><b>New orders</b><em>{kitchenOrders.filter(o=>o.items.some(i=>!i.paid&&i.status==="pending")).length}</em></div>{kitchenOrders.map(order=>{const items=order.items.filter(i=>!i.paid&&i.status==="pending");if(!items.length)return null;return <article className="kitchen-card" key={order.id}><div className="kitchen-card-top"><div><b>{order.table_label||"Takeaway"}</b><small>{ageLabel(order.created_at)} · {order.order_type.replace("_"," ")}</small></div><span className="ticket-number">NEW</span></div>{order.note&&<div className="kitchen-note">{order.note}</div>}{items.map(item=><div className="kitchen-item" key={item.id}><span className="quantity">{item.qty}×</span><div><b>{item.name}</b>{item.note&&<small>{item.note}</small>}</div></div>)}<Button className="full" onClick={()=>Promise.all(items.map(i=>updateItem(i.id,"cooking")))}>Start preparing <ArrowRight size={16}/></Button></article>})}</div><div className="kanban-column"><div className="column-head"><span className="column-dot cooking-dot"/><b>Cooking</b><em>{kitchenOrders.filter(o=>o.items.some(i=>!i.paid&&i.status==="cooking")).length}</em></div>{kitchenOrders.map(order=>{const items=order.items.filter(i=>!i.paid&&i.status==="cooking");if(!items.length)return null;return <article className="kitchen-card" key={order.id}><div className="kitchen-card-top"><div><b>{order.table_label||"Takeaway"}</b><small>{ageLabel(order.created_at)}</small></div><span className="ticket-number warm">COOKING</span></div>{items.map(item=><div className="kitchen-item" key={item.id}><span className="quantity">{item.qty}×</span><div><b>{item.name}</b>{item.note&&<small>{item.note}</small>}</div></div>)}<Button className="full" onClick={()=>Promise.all(items.map(i=>updateItem(i.id,"ready")))}><Check size={16}/> Mark ready</Button></article>})}</div><div className="kanban-column"><div className="column-head"><span className="column-dot ready-dot"/><b>Ready to serve</b><em>{readyCount}</em></div>{displayOrders.map(order=>{const items=order.items.filter(i=>!i.paid&&i.status==="ready");if(!items.length)return null;return <article className="kitchen-card ready-card" key={order.id}><div className="kitchen-card-top"><div><b>{order.table_label||"Takeaway"}</b><small>Ready for collection</small></div><span className="ticket-number green">READY</span></div>{items.map(item=><div className="kitchen-item" key={item.id}><span className="quantity">{item.qty}×</span><div><b>{item.name}</b></div></div>)}<Button kind="soft" className="full" onClick={()=>Promise.all(items.map(i=>updateItem(i.id,"served")))}>Mark served <Check size={16}/></Button></article>})}</div></div></section>}
@@ -509,7 +577,7 @@ export default function Home(){
       </section>}
       <footer className="app-footer"><span>RESTORA POS</span><span>{businessTypeLabel} operations · {restaurant.currency||"NGN"}</span></footer>
     </main>
-    <nav className="mobile-nav">{nav.map(item=>{const Icon=item.icon;return <button key={item.id} className={tab===item.id?"active":""} onClick={()=>setTab(item.id)}><Icon size={19}/><span>{item.label}</span>{item.id==="kitchen"&&readyCount>0&&<i>{readyCount}</i>}</button>})}</nav>
+    <nav className="mobile-nav" aria-label="Main navigation"><div className="mobile-nav-brand"><BrandMark/><span>restora</span></div>{nav.map((item,index)=>{const Icon=item.icon;return <button key={item.id} className={tab===item.id?"active":""} onClick={()=>setTab(item.id)}><span className="mobile-nav-icon"><Icon size={19}/>{item.id==="kitchen"&&readyCount>0&&<i>{readyCount}</i>}</span><span className="mobile-nav-label">{item.label}</span></button>})}</nav>
     {notice&&<div className="toast"><Check size={16}/>{notice}</div>}
     {modal==="order"&&<Modal title={!isRestaurant?"New sale":editingOrderId?"Add items to open order":selectedTable?"New table order":"New takeaway order"} subtitle={isRestaurant?"Select menu items and send the ticket to the kitchen.":"Select products or services and continue to checkout."} onClose={()=>setModal(null)}><div className="order-fields"><input placeholder="Customer name (optional)" value={customer} onChange={e=>setCustomer(e.target.value)}/><input placeholder="Order note for kitchen" value={orderNote} onChange={e=>setOrderNote(e.target.value)}/></div><div className="order-search"><Search size={17}/><input value={queryText} onChange={e=>setQueryText(e.target.value)} placeholder="Search menu"/></div><div className="category-pills"><button className={category==="all"?"active":""} onClick={()=>setCategory("all")}>All</button>{categories.map(c=><button key={c.id} className={category===c.id?"active":""} onClick={()=>setCategory(c.id)}>{c.name}</button>)}</div><div className="product-grid">{selectedProducts.map(p=>{const inBasket=cart.find(i=>i.productId===p.id)?.qty||0;return <button className={"menu-product "+(inBasket?"in-basket":"")} key={p.id} onClick={()=>addToCart(p)}><span>{p.station==="Bar"?<Coffee size={17}/>:<Utensils size={17}/>}</span><b>{p.name}</b><small>{formatMoney(p.price)}</small><em>{inBasket?"In basket · "+inBasket:"Quick add"}</em>{inBasket>0&&<i className="product-qty">{inBasket}</i>}</button>})}</div><div className="cart-panel"><div className="cart-heading"><b>Order summary</b><span>{cart.length} items</span></div>{cart.map(item=><div className="cart-item" key={item.productId}><div><b>{item.name}</b><small>{formatMoney(item.price)} each</small><input aria-label={"Note for "+item.name} className="cart-note" placeholder="Kitchen note" value={item.note} onChange={e=>setCart(items=>items.map(x=>x.productId===item.productId?{...x,note:e.target.value}:x))}/></div><div className="qty-control"><button onClick={()=>changeQty(item.productId,-1)}><Minus size={14}/></button><b>{item.qty}</b><button onClick={()=>changeQty(item.productId,1)}><Plus size={14}/></button></div><b>{formatMoney(item.qty*item.price)}</b></div>)}{cart.length===0&&<p className="muted">Tap a menu item to add it to this order.</p>}<div className="cart-total"><span>Total</span><b>{formatMoney(cart.reduce((s,i)=>s+i.qty*i.price,0))}</b></div><Button className="full" onClick={sendOrder} disabled={!cart.length||busy}>{busy?"Sending order…":"Send to kitchen"} <ArrowRight size={17}/></Button></div></Modal>}
     {modal==="payment"&&activeOrder&&<Modal title="Collect payment" subtitle={(activeOrder.table_label||"Takeaway")+" · select the items being paid now"} onClose={()=>setModal(null)}><div className="payment-items">{activeOrder.items.filter(i=>!i.paid).map(item=><label key={item.id} className="pay-item"><input type="checkbox" checked={payItems.includes(item.id)} onChange={e=>setPayItems(ids=>e.target.checked?[...ids,item.id]:ids.filter(id=>id!==item.id))}/><span><b>{item.qty}× {item.name}</b><small>Plate {item.plate} · {formatMoney(Number(item.price)*Number(item.qty))}</small></span><strong>{formatMoney(Number(item.price)*Number(item.qty))}</strong></label>)}</div><div className="form-grid pay-grid"><label>Discount (₦)<input type="number" min="0" value={payValues.discount} onChange={e=>setPayValues({...payValues,discount:e.target.value})}/></label><label>Tip (₦)<input type="number" min="0" value={payValues.tip} onChange={e=>setPayValues({...payValues,tip:e.target.value})}/></label><label><span><Wallet size={15}/> Cash</span><input type="number" min="0" value={payValues.cash} onChange={e=>setPayValues({...payValues,cash:e.target.value})}/></label><label><span><Activity size={15}/> Transfer</span><input type="number" min="0" value={payValues.transfer} onChange={e=>setPayValues({...payValues,transfer:e.target.value})}/></label><label><span><CreditCard size={15}/> POS</span><input type="number" min="0" value={payValues.pos} onChange={e=>setPayValues({...payValues,pos:e.target.value})}/></label></div><div className="payment-summary"><div><span>Amount due</span><b>{formatMoney(paymentDue)}</b></div><div><span>Payment entered</span><b>{formatMoney(payTotal)}</b></div><div className={Math.abs(paymentDue-payTotal)>1?"balance-error":"balance-ok"}><span>{payTotal>paymentDue?"Overpaid":payTotal<paymentDue?"Balance remaining":"Payment balanced"}</span><b>{formatMoney(Math.abs(paymentDue-payTotal))}</b></div></div><Button className="full" onClick={collectPayment} disabled={busy||payItems.length===0||Math.abs(paymentDue-payTotal)>1}>{busy?"Recording payment…":"Confirm payment"} <Check size={17}/></Button></Modal>}
