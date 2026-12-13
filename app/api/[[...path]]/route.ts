@@ -266,20 +266,23 @@ async function postHandler(request: NextRequest, path: string[]) {
     if (!allowed(auth,["owner","admin","manager"])) return fail("Not allowed.",403);
     const name=String(data.name||"").trim();
     if (!name) return fail("Enter a category name.");
+    const duplicate=await query("SELECT id FROM restora_categories WHERE restaurant_id=$1 AND lower(name)=lower($2) AND active=true LIMIT 1",[auth.restaurantId,name]);
+    if(duplicate.rowCount)return fail("A category with that name already exists.",409);
     const r=await query("INSERT INTO restora_categories (restaurant_id,name,sort_order) VALUES ($1,$2,99) RETURNING *",[auth.restaurantId,name]);
     return json({ok:true,category:r.rows[0]},201);
   }
   if (endpoint === "menu/products") {
     if (!allowed(auth,["owner","admin","manager"])) return fail("Not allowed.",403);
-    const name=String(data.name||"").trim(),price=Number(data.price);
+    const name=String(data.name||"").trim(),price=Number(data.price),sku=String(data.sku||"").trim();
     if (!name || !Number.isFinite(price) || price<0) return fail("Enter a valid product name and price.");
+    if(sku){const duplicate=await query("SELECT id FROM restora_products WHERE restaurant_id=$1 AND lower(sku)=lower($2) LIMIT 1",[auth.restaurantId,sku]);if(duplicate.rowCount)return fail("That SKU or barcode is already in use.",409);}
     if(data.categoryId){
       const category=await query("SELECT id FROM restora_categories WHERE id=$1 AND restaurant_id=$2 AND active=true",[data.categoryId,auth.restaurantId]);
       if(!category.rowCount)return fail("Choose a category from this business.");
     }
     const costPrice=Math.max(0,Number(data.costPrice)||0);
     const stockQty=Math.max(0,Number(data.stockQty)||0);
-    const r=await query("INSERT INTO restora_products (restaurant_id,category_id,name,sku,price,cost_price,batch_number,expires_on,station,track_stock,stock_qty) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *",[auth.restaurantId,data.categoryId||null,name,String(data.sku||""),price,costPrice,String(data.batchNumber||""),data.expiresOn||null,String(data.station||"General"),!!data.trackStock,stockQty]);
+    const r=await query("INSERT INTO restora_products (restaurant_id,category_id,name,sku,price,cost_price,batch_number,expires_on,station,track_stock,stock_qty) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *",[auth.restaurantId,data.categoryId||null,name,sku,price,costPrice,String(data.batchNumber||""),data.expiresOn||null,String(data.station||"General"),!!data.trackStock,stockQty]);
     if(data.trackStock&&stockQty>0)await query("INSERT INTO restora_stock_movements (restaurant_id,product_id,user_id,movement_type,quantity,reason) VALUES ($1,$2,$3,'opening',$4,'Opening stock')",[auth.restaurantId,r.rows[0].id,auth.id,stockQty]);
     await audit(auth,"product_created","product",r.rows[0].id,{name,price});
     return json({ok:true,product:r.rows[0]},201);
@@ -290,6 +293,8 @@ async function postHandler(request: NextRequest, path: string[]) {
     if(business.rows[0]?.business_type!=="restaurant"||!business.rows[0]?.has_tables)return fail("Enable table service in Business settings before adding tables.",400);
     const label=String(data.label||"").trim();
     if (!label) return fail("Enter a table name.");
+    const duplicate=await query("SELECT id FROM restora_tables WHERE restaurant_id=$1 AND lower(label)=lower($2) AND active=true LIMIT 1",[auth.restaurantId,label]);
+    if(duplicate.rowCount)return fail("A table with that name already exists.",409);
     const r=await query("INSERT INTO restora_tables (restaurant_id,label,section,seats,sort_order) VALUES ($1,$2,$3,$4,99) RETURNING *",[auth.restaurantId,label,String(data.section||"Main floor"),Math.max(1,Number(data.seats)||4)]);
     return json({ok:true,table:r.rows[0]},201);
   }
@@ -411,6 +416,8 @@ async function patchHandler(request: NextRequest, path: string[]) {
     if (!allowed(auth,["owner","admin","manager"])) return fail("Not allowed.",403);
     const name=String(data.name||"").trim();
     if(!name)return fail("Category name cannot be empty.");
+    const duplicate=await query("SELECT id FROM restora_categories WHERE restaurant_id=$1 AND lower(name)=lower($2) AND id<>$3 AND active=true LIMIT 1",[auth.restaurantId,name,path[1]]);
+    if(duplicate.rowCount)return fail("A category with that name already exists.",409);
     const r=await query("UPDATE restora_categories SET name=$3 WHERE id=$1 AND restaurant_id=$2 AND active=true RETURNING *",[path[1],auth.restaurantId,name]);
     if(!r.rowCount)return fail("Category not found.",404);
     await audit(auth,"category_updated","category",path[1],{name});
@@ -420,6 +427,8 @@ async function patchHandler(request: NextRequest, path: string[]) {
     if (!allowed(auth,["owner","admin","manager"])) return fail("Not allowed.",403);
     const label=String(data.label||"").trim();
     if(!label)return fail("Table or station name cannot be empty.");
+    const duplicate=await query("SELECT id FROM restora_tables WHERE restaurant_id=$1 AND lower(label)=lower($2) AND id<>$3 AND active=true LIMIT 1",[auth.restaurantId,label,path[1]]);
+    if(duplicate.rowCount)return fail("A table with that name already exists.",409);
     const seats=Math.max(1,Math.min(100,Number(data.seats)||4));
     const r=await query("UPDATE restora_tables SET label=$3,section=$4,seats=$5 WHERE id=$1 AND restaurant_id=$2 AND active=true RETURNING *",[path[1],auth.restaurantId,label,String(data.section||"Main floor"),seats]);
     if(!r.rowCount)return fail("Table or station not found.",404);
