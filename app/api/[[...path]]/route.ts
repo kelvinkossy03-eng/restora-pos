@@ -29,7 +29,7 @@ async function snapshot(auth: Auth) {
     query("SELECT id,name,sort_order FROM restora_categories WHERE restaurant_id=$1 AND active=true ORDER BY sort_order,name", [auth.restaurantId]),
     query("SELECT id,category_id,name,sku,price,cost_price,batch_number,expires_on,station,track_stock,stock_qty,available FROM restora_products WHERE restaurant_id=$1 ORDER BY name", [auth.restaurantId]),
     query("SELECT o.id,o.table_id,o.order_type,o.customer_name,o.note,o.status,o.created_at,o.updated_at,t.label AS table_label, COALESCE(json_agg(json_build_object('id',i.id,'productId',i.product_id,'name',i.name,'price',i.price,'qty',i.qty,'note',i.note,'status',i.status,'plate',i.plate,'paid',i.paid) ORDER BY i.created_at) FILTER (WHERE i.id IS NOT NULL),'[]') AS items FROM restora_orders o LEFT JOIN restora_tables t ON t.id=o.table_id LEFT JOIN restora_order_items i ON i.order_id=o.id WHERE o.restaurant_id=$1 AND o.closed_at IS NULL GROUP BY o.id,t.label ORDER BY o.created_at DESC", [auth.restaurantId]),
-    query("SELECT COALESCE(sum(amount),0) AS total, count(*)::int AS count, COALESCE(sum((breakdown->>'Cash')::numeric),0) AS cash, COALESCE(sum((breakdown->>'Transfer')::numeric),0) AS transfer, COALESCE(sum((breakdown->>'POS')::numeric),0) AS pos FROM restora_payments WHERE restaurant_id=$1 AND created_at::date=current_date", [auth.restaurantId]),
+    query("SELECT COALESCE(sum(amount),0) AS total, count(*)::int AS count, COALESCE(sum((breakdown->>'Cash')::numeric),0) AS cash, COALESCE(sum((breakdown->>'Transfer')::numeric),0) AS transfer, COALESCE(sum((breakdown->>'POS')::numeric),0) AS pos FROM restora_payments WHERE restaurant_id=$1 AND (created_at AT TIME ZONE 'Africa/Lagos')::date=(now() AT TIME ZONE 'Africa/Lagos')::date", [auth.restaurantId]),
     query("SELECT id,opened_at,closed_at,expected_cash,counted_cash,expected_transfer,counted_transfer,expected_pos,counted_pos FROM restora_shifts WHERE restaurant_id=$1 ORDER BY opened_at DESC LIMIT 10", [auth.restaurantId]),
     query("SELECT m.id,m.movement_type,m.quantity,m.reason,m.reference,m.created_at,p.name AS product_name,u.name AS staff_name FROM restora_stock_movements m LEFT JOIN restora_products p ON p.id=m.product_id LEFT JOIN restora_users u ON u.id=m.user_id WHERE m.restaurant_id=$1 ORDER BY m.created_at DESC LIMIT 30",[auth.restaurantId])
   ]);
@@ -68,7 +68,7 @@ async function getHandler(request: NextRequest, path: string[]) {
   if (endpoint === "reports") {
     if (!allowed(auth, ["owner", "admin", "manager", "cashier"])) return fail("Not allowed.", 403);
     const totals = await query("SELECT COALESCE(sum(amount),0) AS total,count(*)::int AS transactions,COALESCE(sum((breakdown->>'Cash')::numeric),0) AS cash,COALESCE(sum((breakdown->>'Transfer')::numeric),0) AS transfer,COALESCE(sum((breakdown->>'POS')::numeric),0) AS pos FROM restora_payments WHERE restaurant_id=$1 AND created_at >= now()-interval '30 days'", [auth.restaurantId]);
-    const popular = await query("SELECT i.name,sum(i.qty)::numeric AS quantity,sum(i.qty*i.price)::numeric AS revenue FROM restora_order_items i JOIN restora_orders o ON o.id=i.order_id WHERE o.restaurant_id=$1 AND o.created_at >= now()-interval '30 days' GROUP BY i.name ORDER BY quantity DESC LIMIT 8", [auth.restaurantId]);
+    const popular = await query("SELECT i.name,sum(i.qty)::numeric AS quantity,sum(i.qty*i.price)::numeric AS revenue FROM restora_order_items i JOIN restora_orders o ON o.id=i.order_id WHERE o.restaurant_id=$1 AND i.paid=true AND o.created_at >= now()-interval '30 days' GROUP BY i.name ORDER BY quantity DESC LIMIT 8", [auth.restaurantId]);
     return json({ totals: totals.rows[0], popular: popular.rows });
   }
   return fail("Endpoint not found.", 404);
@@ -149,11 +149,19 @@ async function postHandler(request: NextRequest, path: string[]) {
     return json({ok:true,product:result.product});
   }
   if (endpoint === "orders") {
-    if (!allowed(auth, ["owner","admin","manager","waiter"])) return fail("Not allowed.",403);
+    if (!allowed(auth, ["owner","admin","manager","waiter","cashier"])) return fail("Not allowed.",403);
     const items = Array.isArray(data.items) ? data.items : [];
     if (!items.length) return fail("Add at least one menu item.");
+    const orderType=String(data.orderType||"takeaway");
+    if(!["dine_in","takeaway","delivery"].includes(orderType))return fail("Choose dine-in, takeaway or delivery.",400);
+    const tableId=data.tableId?String(data.tableId):null;
+    if(tableId){
+      if(orderType!=="dine_in")return fail("A table can only be attached to a dine-in order.",400);
+      const table=await query("SELECT t.id FROM restora_tables t JOIN restora_restaurants r ON r.id=t.restaurant_id WHERE t.id=$1 AND t.restaurant_id=$2 AND t.active=true AND r.business_type='restaurant' AND r.has_tables=true",[tableId,auth.restaurantId]);
+      if(!table.rowCount)return fail("That table is not active in this business workspace.",400);
+    }
     const result = await transaction(async (client) => {
-      const order = await client.query("INSERT INTO restora_orders (restaurant_id,table_id,order_type,customer_name,note,created_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *", [auth.restaurantId,data.tableId || null,data.orderType || "dine_in",String(data.customerName || ""),String(data.note || ""),auth.id]);
+      const order = await client.query("INSERT INTO restora_orders (restaurant_id,table_id,order_type,customer_name,note,created_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *", [auth.restaurantId,tableId,orderType,String(data.customerName || ""),String(data.note || ""),auth.id]);
       for (const item of items) {
         const product = await client.query("SELECT p.id,p.name,p.price,p.available,p.track_stock,p.stock_qty,COALESCE((SELECT sum(i.qty) FROM restora_order_items i JOIN restora_orders o ON o.id=i.order_id WHERE i.product_id=p.id AND o.restaurant_id=$2 AND o.closed_at IS NULL AND i.paid=false),0) AS reserved_qty FROM restora_products p WHERE p.id=$1 AND p.restaurant_id=$2 FOR UPDATE OF p", [item.productId,auth.restaurantId]);
         if (!product.rowCount || !product.rows[0].available) throw new Error("One of the selected items is no longer available.");
@@ -199,7 +207,7 @@ async function postHandler(request: NextRequest, path: string[]) {
       const discount = Math.max(0,Math.min(subtotal,Number(data.discount)||0));
       const tip = Math.max(0,Number(data.tip)||0);
       const due = Math.round((subtotal-discount+tip)*100)/100;
-      if (Math.abs(tendered-due) > 1) throw new Error("Payment must equal the selected items' total after discount and tip. Amount due: "+due);
+      if (Math.abs(tendered-due) > 0.01) throw new Error("Payment must equal the selected items' total after discount and tip. Amount due: "+due);
       const payment = await client.query("INSERT INTO restora_payments (restaurant_id,order_id,amount,method,breakdown,discount,tip,reference,created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id", [auth.restaurantId,data.orderId,due,Object.entries(breakdown).filter((entry)=>entry[1]>0).map((entry)=>entry[0]).join("+"),JSON.stringify(breakdown),discount,tip,String(data.reference||""),auth.id]);
       for (const item of found.rows) {
         await client.query("INSERT INTO restora_payment_allocations (payment_id,order_item_id,amount) VALUES ($1,$2,$3)", [payment.rows[0].id,item.id,Number(item.price)*Number(item.qty)]);
