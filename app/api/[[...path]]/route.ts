@@ -129,10 +129,16 @@ async function postHandler(request: NextRequest, path: string[]) {
     const value = String(data.secret || "");
     const method = data.method === "pin" ? "pin" : "password";
     if (!username || !value) return fail("Enter your staff username and sign-in code.");
+    const attempts=await query("SELECT locked_until FROM restora_login_attempts WHERE username=$1",[username]);
+    if(attempts.rows[0]?.locked_until&&new Date(attempts.rows[0].locked_until).getTime()>Date.now())return fail("Too many sign-in attempts. Wait 15 minutes or contact your Director.",429);
     const result = await query("SELECT id,restaurant_id,name,role,username,password_hash,pin_hash FROM restora_users WHERE lower(username)=lower($1) AND active=true LIMIT 1", [username]);
     const user = result.rows[0];
     const hash = method === "pin" ? user?.pin_hash : user?.password_hash;
-    if (!user || !hash || !(await compareSecret(value, hash))) return fail("The username or sign-in code is incorrect.", 401);
+    if (!user || !hash || !(await compareSecret(value, hash))) {
+      await query("INSERT INTO restora_login_attempts (username,attempts,window_started_at,locked_until) VALUES ($1,1,now(),NULL) ON CONFLICT(username) DO UPDATE SET attempts=CASE WHEN restora_login_attempts.window_started_at<now()-interval '15 minutes' THEN 1 ELSE restora_login_attempts.attempts+1 END,window_started_at=CASE WHEN restora_login_attempts.window_started_at<now()-interval '15 minutes' THEN now() ELSE restora_login_attempts.window_started_at END,locked_until=CASE WHEN (CASE WHEN restora_login_attempts.window_started_at<now()-interval '15 minutes' THEN 1 ELSE restora_login_attempts.attempts+1 END)>=5 THEN now()+interval '15 minutes' ELSE restora_login_attempts.locked_until END",[username]);
+      return fail("The username or sign-in code is incorrect.", 401);
+    }
+    await query("DELETE FROM restora_login_attempts WHERE username=$1",[username]);
     const token = await issueSession(user as { id: string; restaurant_id: string; role: string; name: string });
     await query("INSERT INTO restora_audit_events (restaurant_id,user_id,action,entity) VALUES ($1,$2,'login','session')", [user.restaurant_id,user.id]);
     return json({ ok: true, user: { id:user.id,name:user.name,role:user.role } }, 200, { "Set-Cookie": sessionCookie(token) });
