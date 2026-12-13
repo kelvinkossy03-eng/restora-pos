@@ -64,6 +64,8 @@ export default function Home(){
   const [editingOrderId,setEditingOrderId]=useState<string|null>(null);
   const [shiftCounts,setShiftCounts]=useState({cash:"0",transfer:"0",pos:"0",note:""});
   const [theme,setTheme]=useState("dark");
+  const [tableFilter,setTableFilter]=useState<"all"|"available"|"occupied"|"ready">("all");
+  const [tableSearch,setTableSearch]=useState("");
 
   const loadBootstrap=useCallback(async()=>{
     try{
@@ -100,6 +102,16 @@ export default function Home(){
   const unpaid=(order:Order)=>order.items.filter(i=>!i.paid);
   const orderTotal=(order:Order)=>unpaid(order).reduce((sum,i)=>sum+Number(i.price)*Number(i.qty),0);
   const displayOrders=orders.filter(o=>unpaid(o).length>0);
+  const occupiedTableIds=new Set(displayOrders.map(o=>o.table_id).filter(Boolean));
+  const freeTableCount=tables.filter(t=>!occupiedTableIds.has(t.id)).length;
+  const readyTableCount=tables.filter(t=>displayOrders.some(o=>o.table_id===t.id&&o.items.some(i=>!i.paid&&i.status==="ready"))).length;
+  const visibleTables=tables.filter(t=>{
+    const order=displayOrders.find(o=>o.table_id===t.id);
+    const isOccupied=!!order;
+    const hasReady=!!order?.items.some(i=>!i.paid&&i.status==="ready");
+    const matchesFilter=tableFilter==="all"||(tableFilter==="available"&&!isOccupied)||(tableFilter==="occupied"&&isOccupied)||(tableFilter==="ready"&&hasReady);
+    return matchesFilter&&String(t.label||"").toLowerCase().includes(tableSearch.trim().toLowerCase());
+  });
   const kitchenOrders=displayOrders.filter(o=>o.items.some(i=>!i.paid&&["pending","cooking"].includes(i.status)));
   const readyCount=displayOrders.reduce((n,o)=>n+o.items.filter(i=>!i.paid&&i.status==="ready").length,0);
   const todaySales=Number(data?.sales?.total||0);
@@ -229,7 +241,53 @@ export default function Home(){
       <header className="topbar"><div className="mobile-brand"><BrandMark/><b>RESTORA <span>POS</span></b></div><div className="breadcrumb"><span>Workspace</span><ArrowRight size={13}/><b>{nav.find(n=>n.id===tab)?.label||"Orders"}</b></div><div className="top-actions"><span className="live-pill"><i></i> Live sync</span><button className="icon-btn" onClick={refresh} title="Refresh"><RefreshCw size={17}/></button><button className="profile-btn" onClick={logout}><div className="avatar">{String(session.name||"U").slice(0,1).toUpperCase()}</div><span>{session.name}</span><ChevronDown size={14}/></button></div></header>
 
       {error&&<div className="alert-bar"><span>{error}</span><button onClick={()=>setError("")}><X size={16}/></button></div>}
-      {tab==="pos"&&<section className="page"><div className="page-heading"><div><span className="eyebrow">SERVICE FLOOR</span><h1>Take an order.</h1><p>Tables, takeaway and everything moving through service.</p></div><Button onClick={()=>startOrder(null,"takeaway")}><Plus size={17}/> New takeaway</Button></div><div className="mini-stats"><div><span>Open orders</span><b>{displayOrders.length}</b><small><Activity size={13}/> Active right now</small></div><div><span>Ready to serve</span><b>{readyCount}</b><small><ChefHat size={13}/> Kitchen completions</small></div><div><span>Today’s sales</span><b>{money(todaySales)}</b><small><ArrowDownRight size={13}/> Payments collected</small></div></div><div className="section-head"><div><h2>Dining room</h2><p>Tap an available table to start service.</p></div><span className="subtle-count">{tables.length} tables</span></div><div className="table-grid">{tables.map(t=>{const order=displayOrders.find(o=>o.table_id===t.id);const count=order?unpaid(order).length:0;const state=order?(order.items.find(i=>!i.paid)?.status||"pending"):"free";return <button key={t.id} className={"table-card "+statusTone(state)} onClick={()=>startOrder(t.id,"dine_in",order?.id||null)}><div className="table-top"><Table2 size={18}/><span className={"table-state "+state}>{order?state:"Available"}</span></div><b>{t.label}</b><small>{order?count+" items · "+money(orderTotal(order)):(t.seats||4)+" seats"}</small>{order&&<div className="table-progress"><i/></div>}</button>;function openPaymentFromTable(){if(order){setActiveOrder(order);setTab("cashier");}}})}{canManage&&<button className="table-add" onClick={addTable}><Plus size={20}/><span>Add table</span></button>}</div><div className="section-head orders-head"><div><h2>Open tickets</h2><p>Latest activity from the floor.</p></div><button className="text-btn" onClick={()=>setTab("kitchen")}>View kitchen <ArrowRight size={15}/></button></div><div className="ticket-list">{displayOrders.slice(0,6).map(order=><button className="ticket-row" key={order.id} onClick={()=>{setActiveOrder(order);setTab("cashier")}}><div className="ticket-icon"><Utensils size={18}/></div><div className="ticket-name"><b>{order.table_label||"Takeaway"}</b><small>{order.customer_name||"Walk-in"} · {unpaid(order).length} items · {dateTime(order.created_at)}</small></div><span className={"status-tag "+statusTone(order.items.find(i=>!i.paid)?.status||"pending")}>{order.items.find(i=>!i.paid)?.status||"pending"}</span><b>{money(orderTotal(order))}</b></button>)}{displayOrders.length===0&&<div className="empty-state"><ShoppingBag size={22}/><b>No open tickets yet</b><span>Start at a table or create a takeaway order.</span></div>}</div></section>}
+      {tab==="pos"&&<section className="page service-home">
+        <div className="service-hero">
+          <div className="service-hero-copy">
+            <span className="eyebrow">SERVICE FLOOR · {String(restaurant.name||"RESTAURANT").toUpperCase()}</span>
+            <h1>Let’s run service.</h1>
+            <p>Your floor at a glance. Pick a table or start a takeaway order.</p>
+          </div>
+          <Button onClick={()=>startOrder(null,"takeaway")}><Plus size={17}/> New takeaway</Button>
+        </div>
+        <div className="service-kpis">
+          <article className="service-kpi"><span className="kpi-icon"><ShoppingBag size={17}/></span><div><small>Open orders</small><b>{displayOrders.length}</b><em>Live tickets</em></div></article>
+          <article className="service-kpi"><span className="kpi-icon"><Table2 size={17}/></span><div><small>Free tables</small><b>{freeTableCount}<span> / {tables.length}</span></b><em>Ready for guests</em></div></article>
+          <article className="service-kpi"><span className="kpi-icon"><CircleDollarSign size={17}/></span><div><small>Sales today</small><b className="kpi-money">{money(todaySales)}</b><em>Collected payments</em></div></article>
+        </div>
+        <div className="floor-section">
+          <div className="floor-section-head"><div><span className="eyebrow">DINING ROOM</span><h2>Your tables</h2><p>{occupiedTableIds.size} occupied · {freeTableCount} available · {readyTableCount} with ready food</p></div>{canManage&&<button className="floor-add-table" onClick={addTable}><Plus size={16}/> Add table</button>}</div>
+          <div className="floor-toolbar">
+            <label className="floor-search"><Search size={16}/><input value={tableSearch} onChange={e=>setTableSearch(e.target.value)} placeholder="Find a table…"/>{tableSearch&&<button onClick={()=>setTableSearch("")} aria-label="Clear search"><X size={14}/></button>}</label>
+            <div className="floor-filters" role="group" aria-label="Filter tables">
+              <button className={tableFilter==="all"?"active":""} onClick={()=>setTableFilter("all")}>All <span>{tables.length}</span></button>
+              <button className={tableFilter==="available"?"active":""} onClick={()=>setTableFilter("available")}>Available <span>{freeTableCount}</span></button>
+              <button className={tableFilter==="occupied"?"active":""} onClick={()=>setTableFilter("occupied")}>Occupied <span>{occupiedTableIds.size}</span></button>
+              <button className={tableFilter==="ready"?"active":""} onClick={()=>setTableFilter("ready")}>Food ready <span>{readyTableCount}</span></button>
+            </div>
+          </div>
+          <div className="floor-grid">
+            {visibleTables.map(t=>{
+              const order=displayOrders.find(o=>o.table_id===t.id);
+              const count=order?unpaid(order).length:0;
+              const state=order?(order.items.some(i=>!i.paid&&i.status==="ready")?"ready":order.items.find(i=>!i.paid)?.status||"pending"):"free";
+              const cls=order?(state==="ready"?"ready":"occupied"):"available";
+              return <button key={t.id} className={"floor-table "+cls} onClick={()=>startOrder(t.id,"dine_in",order?.id||null)}>
+                <div className="floor-table-top"><span className="floor-table-symbol"><Table2 size={17}/></span><span className={"floor-state "+cls}><i/>{order?(state==="ready"?"Food ready":"Occupied"):"Available"}</span></div>
+                <strong>{t.label}</strong>
+                {order?<><span className="floor-table-detail">{count} unpaid items · {order.customer_name||"Walk-in"}</span><span className="floor-table-total">{money(orderTotal(order))}</span></>:<span className="floor-table-detail">{t.seats||4} seats · Tap to open</span>}
+                <span className="floor-table-action">{order?"View order":"Start order"} <ArrowRight size={14}/></span>
+              </button>;
+            })}
+            {canManage&&<button className="floor-table floor-add-card" onClick={addTable}><span className="floor-add-circle"><Plus size={20}/></span><strong>Add a table</strong><span className="floor-table-detail">Set up another dining space</span></button>}
+            {visibleTables.length===0&&!canManage&&<div className="empty-state floor-empty"><Table2 size={22}/><b>No tables match this filter</b><span>Try another filter or search.</span></div>}
+          </div>
+        </div>
+        <div className="active-orders-section">
+          <div className="floor-section-head compact"><div><span className="eyebrow">IN PROGRESS</span><h2>Active orders</h2><p>Recent tickets moving through service.</p></div><button className="text-btn" onClick={()=>setTab("kitchen")}>Kitchen queue <ArrowRight size={15}/></button></div>
+          <div className="ticket-list">{displayOrders.slice(0,5).map(order=><button className="ticket-row" key={order.id} onClick={()=>{setActiveOrder(order);setTab("cashier")}}><div className="ticket-icon"><Utensils size={18}/></div><div className="ticket-name"><b>{order.table_label||"Takeaway"}</b><small>{order.customer_name||"Walk-in"} · {unpaid(order).length} items · {dateTime(order.created_at)}</small></div><span className={"status-tag "+statusTone(order.items.find(i=>!i.paid)?.status||"pending")}>{order.items.find(i=>!i.paid)?.status||"pending"}</span><b>{money(orderTotal(order))}</b></button>)}{displayOrders.length===0&&<div className="empty-state"><ShoppingBag size={22}/><b>No active orders</b><span>Start a table order or create a takeaway ticket.</span></div>}</div>
+        </div>
+      </section>}
 
       {tab==="kitchen"&&<section className="page"><div className="page-heading"><div><span className="eyebrow">KITCHEN DISPLAY</span><h1>Kitchen tickets.</h1><p>Work through the queue. Updates reach waiter and cashier screens.</p></div><div className="queue-count"><b>{kitchenOrders.length}</b><span>Active tickets</span></div></div><div className="kanban"><div className="kanban-column"><div className="column-head"><span className="column-dot pending-dot"/><b>New orders</b><em>{kitchenOrders.filter(o=>o.items.some(i=>!i.paid&&i.status==="pending")).length}</em></div>{kitchenOrders.map(order=>{const items=order.items.filter(i=>!i.paid&&i.status==="pending");if(!items.length)return null;return <article className="kitchen-card" key={order.id}><div className="kitchen-card-top"><div><b>{order.table_label||"Takeaway"}</b><small>{dateTime(order.created_at)} · {order.order_type.replace("_"," ")}</small></div><span className="ticket-number">NEW</span></div>{order.note&&<div className="kitchen-note">{order.note}</div>}{items.map(item=><div className="kitchen-item" key={item.id}><span className="quantity">{item.qty}×</span><div><b>{item.name}</b>{item.note&&<small>{item.note}</small>}</div></div>)}<Button className="full" onClick={()=>Promise.all(items.map(i=>updateItem(i.id,"cooking")))}>Start preparing <ArrowRight size={16}/></Button></article>})}</div><div className="kanban-column"><div className="column-head"><span className="column-dot cooking-dot"/><b>Cooking</b><em>{kitchenOrders.filter(o=>o.items.some(i=>!i.paid&&i.status==="cooking")).length}</em></div>{kitchenOrders.map(order=>{const items=order.items.filter(i=>!i.paid&&i.status==="cooking");if(!items.length)return null;return <article className="kitchen-card" key={order.id}><div className="kitchen-card-top"><div><b>{order.table_label||"Takeaway"}</b><small>{dateTime(order.created_at)}</small></div><span className="ticket-number warm">COOKING</span></div>{items.map(item=><div className="kitchen-item" key={item.id}><span className="quantity">{item.qty}×</span><div><b>{item.name}</b>{item.note&&<small>{item.note}</small>}</div></div>)}<Button className="full" onClick={()=>Promise.all(items.map(i=>updateItem(i.id,"ready")))}><Check size={16}/> Mark ready</Button></article>})}</div><div className="kanban-column"><div className="column-head"><span className="column-dot ready-dot"/><b>Ready to serve</b><em>{readyCount}</em></div>{displayOrders.map(order=>{const items=order.items.filter(i=>!i.paid&&i.status==="ready");if(!items.length)return null;return <article className="kitchen-card ready-card" key={order.id}><div className="kitchen-card-top"><div><b>{order.table_label||"Takeaway"}</b><small>Ready for collection</small></div><span className="ticket-number green">READY</span></div>{items.map(item=><div className="kitchen-item" key={item.id}><span className="quantity">{item.qty}×</span><div><b>{item.name}</b></div></div>)}<Button kind="soft" className="full" onClick={()=>Promise.all(items.map(i=>updateItem(i.id,"served")))}>Mark served <Check size={16}/></Button></article>})}</div></div></section>}
 
