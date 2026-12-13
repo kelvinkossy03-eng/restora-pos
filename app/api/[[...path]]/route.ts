@@ -285,6 +285,7 @@ async function postHandler(request: NextRequest, path: string[]) {
     const duplicate=await query("SELECT id FROM restora_categories WHERE restaurant_id=$1 AND lower(name)=lower($2) AND active=true LIMIT 1",[auth.restaurantId,name]);
     if(duplicate.rowCount)return fail("A category with that name already exists.",409);
     const r=await query("INSERT INTO restora_categories (restaurant_id,name,sort_order) VALUES ($1,$2,99) RETURNING *",[auth.restaurantId,name]);
+    await audit(auth,"category_created","category",r.rows[0].id,{name});
     return json({ok:true,category:r.rows[0]},201);
   }
   if (endpoint === "menu/products") {
@@ -312,6 +313,7 @@ async function postHandler(request: NextRequest, path: string[]) {
     const duplicate=await query("SELECT id FROM restora_tables WHERE restaurant_id=$1 AND lower(label)=lower($2) AND active=true LIMIT 1",[auth.restaurantId,label]);
     if(duplicate.rowCount)return fail("A table with that name already exists.",409);
     const r=await query("INSERT INTO restora_tables (restaurant_id,label,section,seats,sort_order) VALUES ($1,$2,$3,$4,99) RETURNING *",[auth.restaurantId,label,String(data.section||"Main floor"),Math.max(1,Number(data.seats)||4)]);
+    await audit(auth,"table_created","table",r.rows[0].id,{label,section:data.section,seats:r.rows[0].seats});
     return json({ok:true,table:r.rows[0]},201);
   }
   if (endpoint === "staff") {
@@ -384,6 +386,7 @@ async function postHandler(request: NextRequest, path: string[]) {
       if(activeTableOrders.rowCount)return fail("Finish the open table orders before changing or disabling table service.",409);
     }
     const r=await query("UPDATE restora_restaurants SET name=$2,phone=$3,address=$4,receipt_footer=$5,tax_rate=$6,service_rate=$7,currency=$8,business_type=$9,has_tables=$10,low_stock_threshold=$11 WHERE id=$1 RETURNING id,name,phone,address,currency,business_type,has_tables,low_stock_threshold,tax_rate,service_rate,receipt_footer",[auth.restaurantId,name,String(data.phone||""),String(data.address||""),String(data.receiptFooter||"Thank you. Please come again."),taxRate,serviceRate,currency,businessType,hasTables,lowStockThreshold]);
+    await audit(auth,"business_settings_updated","restaurant",auth.restaurantId,{businessType,currency,taxRate,serviceRate,hasTables,lowStockThreshold});
     return json({ok:true,restaurant:r.rows[0]});
   }
   return fail("Endpoint not found.",404);
@@ -450,6 +453,7 @@ async function patchHandler(request: NextRequest, path: string[]) {
     if (stockQty!==null&&(!Number.isFinite(stockQty)||stockQty<0)) return fail("Stock quantity must be zero or greater.");
     if(stockQty!==null&&stockQty<Number(current.rows[0].reserved_qty))return fail("Stock cannot be set below the quantity reserved by open orders.",409);
     const trackStock=typeof data.trackStock==="boolean"?data.trackStock:null;
+    if(trackStock===false&&Number(current.rows[0].reserved_qty)>0)return fail("Stock tracking cannot be disabled while open orders have reserved quantities for this product.",409);
     const available=typeof data.available==="boolean"?data.available:null;
     const costPrice=data.costPrice===undefined?null:Number(data.costPrice);
     if(costPrice!==null&&(!Number.isFinite(costPrice)||costPrice<0))return fail("Cost price must be zero or greater.");
