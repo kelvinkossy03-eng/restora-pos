@@ -2,9 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  Activity, ArrowDownRight, ArrowLeft, ArrowRight, BarChart3, Bell, Check, ChefHat,
+  Activity, AlertTriangle, ArrowDownRight, ArrowLeft, ArrowRight, BarChart3, Bell, Check, ChefHat,
   ChevronDown, CircleDollarSign, Clock3, Coffee, CreditCard, LayoutDashboard,
-  LogOut, Minus, Package, Plus, Printer, RefreshCw, Search, Settings, ShieldCheck,
+  LogOut, Minus, Package, Pencil, Plus, Printer, RefreshCw, Search, Settings, ShieldCheck, Trash2,
   ShoppingBag, ShoppingCart, Table2, Users, Utensils, Wallet, X, Zap
 } from "lucide-react";
 
@@ -27,6 +27,9 @@ async function api(path:string, options:RequestInit={}) {
 }
 
 function BrandMark(){return <div className="brand-mark"><span>R</span><i></i></div>}
+function PencilIcon(){return <Pencil size={15}/>}
+function TrashIcon(){return <Trash2 size={15}/>}
+const roleName=(role:string)=>role==="owner"?"Director":role==="admin"?"Admin":role==="manager"?"Manager":role==="waiter"?"Sales staff":role==="kitchen"?"Kitchen staff":role==="cashier"?"Cashier":role;
 function Button({children,onClick,kind="primary",disabled=false,className=""}:{children:React.ReactNode;onClick?:()=>void;kind?:"primary"|"ghost"|"soft"|"danger";disabled?:boolean;className?:string}){
   return <button disabled={disabled} className={"btn "+kind+" "+className} onClick={onClick}>{children}</button>
 }
@@ -344,7 +347,7 @@ export default function Home(){
           <article className="service-kpi"><span className="kpi-icon"><CircleDollarSign size={17}/></span><div><small>Sales today</small><b className="kpi-money">{money(todaySales)}</b><em>Collected payments</em></div></article>
         </div>
         <div className="floor-section">
-          <div className="floor-section-head"><div><span className="eyebrow">DINING ROOM</span><h2>Your tables</h2><p>{occupiedTableIds.size} occupied · {freeTableCount} available · {readyTableCount} with ready food</p></div>{canManage&&<button className="floor-add-table" onClick={addTable}><Plus size={16}/> Add table</button>}</div>
+          <div className="floor-section-head"><div><span className="eyebrow">DINING ROOM</span><h2>Your tables</h2><p>{occupiedTableIds.size} occupied · {freeTableCount} available · {readyTableCount} with ready food</p></div>{canManage&&<button className="floor-add-table" onClick={()=>openTableForm()}><Plus size={16}/> Add table</button>}</div>
           <div className="floor-toolbar">
             <label className="floor-search"><Search size={16}/><input value={tableSearch} onChange={e=>setTableSearch(e.target.value)} placeholder="Find a table…"/>{tableSearch&&<button onClick={()=>setTableSearch("")} aria-label="Clear search"><X size={14}/></button>}</label>
             <div className="floor-filters" role="group" aria-label="Filter tables">
