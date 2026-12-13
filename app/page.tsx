@@ -84,7 +84,7 @@ export default function Home(){
   const loadBootstrap=useCallback(async()=>{
     try{
       const [boot,me]=await Promise.all([api("bootstrap"),api("me")]);
-      setConfigured(true);setNeedsSetup(!!boot.needsSetup);setSession(me.user||null);setConnectionStatus("connected");
+      setConfigured(true);setNeedsSetup(!!boot.needsSetup);setSession(me.user||null);setTab(me.user?.role==="kitchen"?"kitchen":"pos");setConnectionStatus("connected");
       if(me.user) setData(await api("snapshot"));
       else setData(null);
       setError("");
@@ -151,6 +151,7 @@ export default function Home(){
   const readyOrders=displayOrders.filter(o=>o.items.some(i=>!i.paid&&i.status==="ready"));
   const selectedProducts=products.filter(p=>p.available&&!p.expired&&(!category||category==="all"||p.category_id===category)&&p.name.toLowerCase().includes(queryText.toLowerCase()));
   const canManage=["owner","admin","manager"].includes(role);
+  const canViewFinancial=["owner","admin","manager","cashier"].includes(role);
   const nav: Array<{id:Tab;label:string;icon:any;roles:string[]}>=[
     {id:"pos" as Tab,label:isRestaurant?"Orders":"Sales",icon:ShoppingBag,roles:["owner","admin","manager","waiter","cashier"]},
     {id:"kitchen" as Tab,label:"Kitchen",icon:ChefHat,roles:["owner","admin","manager","waiter","kitchen"]},
@@ -158,6 +159,9 @@ export default function Home(){
     {id:"reports" as Tab,label:"Reports",icon:BarChart3,roles:["owner","admin","manager","cashier"]},
     {id:"manage" as Tab,label:"Admin",icon:Settings,roles:["owner","admin","manager"]}
   ].filter(item=>item.roles.includes(role)&&(item.id!=="kitchen"||isRestaurant));
+  const firstAvailableTab=nav[0]?.id||"pos";
+  const currentTabAllowed=nav.some(item=>item.id===tab);
+  useEffect(()=>{if(session&&!currentTabAllowed)setTab(firstAvailableTab)},[session,currentTabAllowed,firstAvailableTab]);
 
   const notify=(message:string)=>setNotice(message);
   const logout=async()=>{try{await api("auth/logout",{method:"POST",body:"{}"})}catch{}setSession(null);setData(null);setTab("pos");setCart([]);};
@@ -165,7 +169,7 @@ export default function Home(){
     setBusy(true);setError("");
     try{
       const r=await api("auth/login",{method:"POST",body:JSON.stringify(login)});
-      const fresh=await api("snapshot");setSession(fresh.user||r.user);setData(fresh);setConnectionStatus("connected");notify("Welcome back, "+r.user.name);
+      const fresh=await api("snapshot");setSession(fresh.user||r.user);setData(fresh);setTab((fresh.user||r.user).role==="kitchen"?"kitchen":"pos");setConnectionStatus("connected");notify("Welcome back, "+r.user.name);
     }
     catch(e){setError(e instanceof Error?e.message:"Sign-in failed.");}
     finally{setBusy(false)}
@@ -474,7 +478,7 @@ export default function Home(){
         <div className="ops-strip">
           <article className="ops-stat ops-stat-primary"><div className="ops-stat-label"><span>01</span><small>OPEN ORDERS</small></div><b>{String(displayOrders.length).padStart(2,"0")}</b><p>{displayOrders.length===1?"One ticket in progress":displayOrders.length+" live tickets"}</p></article>
           {hasTableService?<article className="ops-stat"><div className="ops-stat-label"><span>02</span><small>FREE TABLES</small></div><b>{String(freeTableCount).padStart(2,"0")}<i> / {tables.length}</i></b><p>{occupiedTableIds.size} currently occupied</p></article>:<article className="ops-stat"><div className="ops-stat-label"><span>02</span><small>ACTIVE ITEMS</small></div><b>{String(products.filter(p=>p.available).length).padStart(2,"0")}</b><p>{products.filter(p=>p.available&&p.track_stock&&Number(p.stock_qty)<=Number(restaurant.low_stock_threshold??5)).length} stock alerts</p></article>}
-          <article className="ops-stat"><div className="ops-stat-label"><span>03</span><small>COLLECTED TODAY</small></div><b className="ops-stat-money">{formatMoney(todaySales)}</b><p>Recorded payments</p></article>
+          {canViewFinancial?<article className="ops-stat"><div className="ops-stat-label"><span>03</span><small>COLLECTED TODAY</small></div><b className="ops-stat-money">{formatMoney(todaySales)}</b><p>Recorded payments</p></article>:<article className="ops-stat"><div className="ops-stat-label"><span>03</span><small>{hasTableService?"TABLES IN SERVICE":"OPEN SALES LINES"}</small></div><b>{String(hasTableService?occupiedTableIds.size:displayOrders.reduce((sum,o)=>sum+unpaid(o).length,0)).padStart(2,"0")}</b><p>{hasTableService?"Tables with active orders":"Items waiting for checkout"}</p></article>}
           <article className="ops-stat ops-stat-status"><div className="ops-stat-label"><span>04</span><small>IN THE KITCHEN</small></div><b>{String(kitchenOrders.length).padStart(2,"0")}</b><p><span className="ready-indicator"/> {readyCount} ready to serve</p></article>
         </div>
 
