@@ -440,3 +440,21 @@ input,select,textarea{font-size:16px!important}
   .mini-stats small{font-size:7px}
   .table-card,.table-add{min-height:108px;padding:11px}
 }
+
+
+/* Critical mobile scroll recovery: keep the document as the scroll container */
+html,body{height:auto!important;min-height:100%!important;overflow-x:hidden!important;overflow-y:auto!important}
+body{position:relative!important;touch-action:pan-y!important;-webkit-overflow-scrolling:touch}
+.app-shell{height:auto!important;min-height:100dvh!important;overflow:visible!important}
+.main-area{height:auto!important;min-height:100dvh!important;overflow:visible!important;overscroll-behavior-y:auto!important}
+.page{height:auto!important;min-height:0!important;overflow:visible!important}
+@media(max-width:760px){
+ html,body{height:auto!important;overflow-y:auto!important;overscroll-behavior-y:auto!important}
+ body{touch-action:pan-y!important}
+ .app-shell,.main-area{height:auto!important;max-height:none!important;overflow:visible!important}
+ .main-area{min-height:100dvh!important;padding-bottom:calc(150px + env(safe-area-inset-bottom))!important}
+ .page{min-height:0!important;height:auto!important;padding-bottom:38px!important}
+ .mobile-nav{position:fixed!important;z-index:50!important;pointer-events:auto}
+ .modal-backdrop{position:fixed;inset:0;overflow-y:auto;-webkit-overflow-scrolling:touch}
+ .modal{max-height:88dvh!important;overflow-y:auto!important;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+}
