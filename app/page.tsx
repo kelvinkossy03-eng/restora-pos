@@ -98,8 +98,8 @@ export default function Home(){
 
   const refresh=useCallback(async()=>{
     if(!session)return;
-    try{const fresh=await api("snapshot");setData(fresh);setError("")}
-    catch(e){setError(e instanceof Error?e.message:"Unable to refresh.")}
+    try{const fresh=await api("snapshot");setData(fresh);if(fresh.user)setSession(fresh.user);setError("")}
+    catch(e){const message=e instanceof Error?e.message:"Unable to refresh.";setError(message);if(message.toLowerCase().includes("access has been disabled")||message.toLowerCase().includes("sign in to continue")){setSession(null);setData(null);setTab("pos");}}
   },[session]);
 
   useEffect(()=>{loadBootstrap();if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js").catch(()=>{});},[loadBootstrap]);
