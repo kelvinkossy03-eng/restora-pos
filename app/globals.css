@@ -1749,3 +1749,7 @@ input,select,textarea{font-size:13px!important;min-height:44px;padding:0 12px}
  .entry-single-content .entry-submit{height:47px;margin-top:16px!important}
  .entry-single-content .entry-login-bottom{margin-top:0}
 }
+
+.live-pill.offline{background:#382421;border-color:#70433b;color:#ffd0c4}
+.live-pill.offline i,.connection.offline i{background:#ef897e;box-shadow:0 0 9px #ef897e66}
+.connection.offline{color:#f0a59a}
