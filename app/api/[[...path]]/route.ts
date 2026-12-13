@@ -156,9 +156,10 @@ async function postHandler(request: NextRequest, path: string[]) {
     const reason=String(data.reason|| (quantity>0?"Stock received":"Stock correction"));
     const supplier=String(data.supplier||"");
     const result=await transaction(async(client)=>{
-      const current=await client.query("SELECT id,stock_qty FROM restora_products WHERE id=$1 AND restaurant_id=$2 AND available=true FOR UPDATE",[productId,auth.restaurantId]);
+      const current=await client.query("SELECT p.id,p.stock_qty,COALESCE((SELECT sum(i.qty) FROM restora_order_items i JOIN restora_orders o ON o.id=i.order_id WHERE i.product_id=p.id AND o.restaurant_id=$2 AND o.closed_at IS NULL AND i.paid=false),0) AS reserved_qty FROM restora_products p WHERE p.id=$1 AND p.restaurant_id=$2 AND p.available=true FOR UPDATE OF p",[productId,auth.restaurantId]);
       if(!current.rowCount)throw Object.assign(new Error("Product not found or archived."),{status:404});
       if(Number(current.rows[0].stock_qty)+quantity<0)throw Object.assign(new Error("Stock cannot be reduced below zero."),{status:400});
+      if(Number(current.rows[0].stock_qty)+quantity<Number(current.rows[0].reserved_qty))throw Object.assign(new Error("This stock is reserved by open orders. Settle or cancel those orders before reducing it."),{status:409});
       const updated=await client.query("UPDATE restora_products SET track_stock=true,stock_qty=stock_qty+$3,cost_price=COALESCE($4,cost_price) WHERE id=$1 AND restaurant_id=$2 RETURNING id,stock_qty,cost_price",[productId,auth.restaurantId,quantity,costPrice]);
       const movementType=quantity>0?"purchase":"adjustment";
       await client.query("INSERT INTO restora_stock_movements (restaurant_id,product_id,user_id,movement_type,quantity,reason,reference) VALUES ($1,$2,$3,$4,$5,$6,$7)",[auth.restaurantId,productId,auth.id,movementType,quantity,reason,supplier]);
@@ -361,6 +362,15 @@ async function postHandler(request: NextRequest, path: string[]) {
     if(!name)return fail("Business name cannot be empty.");
     if(!["restaurant","pharmacy","retail","supermarket","other"].includes(businessType))return fail("Choose a valid business type.");
     if(!["NGN","USD","GBP","EUR"].includes(currency))return fail("Choose a supported currency.");
+    if(auth.role!=="owner"){
+      const currentSettings=await query("SELECT business_type,has_tables,currency,tax_rate,service_rate FROM restora_restaurants WHERE id=$1",[auth.restaurantId]);
+      const current=currentSettings.rows[0];
+      if(businessType!==current.business_type||currency!==current.currency||Number(taxRate)!==Number(current.tax_rate)||Number(serviceRate)!==Number(current.service_rate)||(businessType==="restaurant"&&data.hasTables!==current.has_tables))return fail("Only the Director can change business type, currency, tax or service charge, and table-service configuration.",403);
+    }
+    if(currency!==String((await query("SELECT currency FROM restora_restaurants WHERE id=$1",[auth.restaurantId])).rows[0]?.currency||currency)){
+      const payments=await query("SELECT id FROM restora_payments WHERE restaurant_id=$1 LIMIT 1",[auth.restaurantId]);
+      if(payments.rowCount)return fail("Currency cannot be changed after payments have been recorded. This protects historical sales and receipts.",409);
+    }
     if(!Number.isFinite(taxRate)||taxRate<0||taxRate>100)return fail("Tax rate must be between 0 and 100 percent.");
     if(!Number.isFinite(serviceRate)||serviceRate<0||serviceRate>100)return fail("Service charge must be between 0 and 100 percent.");
     if(!Number.isFinite(lowStockThreshold)||lowStockThreshold<0)return fail("Low-stock threshold must be zero or greater.");
@@ -386,8 +396,12 @@ async function patchHandler(request: NextRequest, path: string[]) {
     if (!allowed(auth,["owner","admin","manager","kitchen","waiter"])) return fail("Not allowed.",403);
     const status=String(data.status||"");
     if (!["pending","cooking","ready","served"].includes(status)) return fail("Invalid kitchen status.");
-    const r=await query("UPDATE restora_order_items i SET status=$3 FROM restora_orders o WHERE i.id=$1 AND o.id=i.order_id AND o.restaurant_id=$2 AND (o.closed_at IS NULL) RETURNING i.id,i.status",[path[1],auth.restaurantId,status]);
-    if (!r.rowCount) return fail("Order item not found.",404);
+    const currentItem=await query("SELECT i.id,i.status FROM restora_order_items i JOIN restora_orders o ON o.id=i.order_id WHERE i.id=$1 AND o.restaurant_id=$2 AND o.closed_at IS NULL",[path[1],auth.restaurantId]);
+    if(!currentItem.rowCount)return fail("Order item not found.",404);
+    const previousStatus=String(currentItem.rows[0].status);
+    if(auth.role==="kitchen"&&!(previousStatus==="pending"&&status==="cooking")&&!(previousStatus==="cooking"&&status==="ready"))return fail("Kitchen staff can only move an item from New to Cooking, then Cooking to Ready.",403);
+    if(auth.role==="waiter"&&!(previousStatus==="ready"&&status==="served"))return fail("Waiters can mark an item as served only after the kitchen marks it Ready.",403);
+    const r=await query("UPDATE restora_order_items SET status=$2 WHERE id=$1 RETURNING id,status",[path[1],status]);
     await audit(auth,"item_status_changed","order_item",path[1],{status});
     return json({ok:true,item:r.rows[0]});
   }
@@ -419,7 +433,7 @@ async function patchHandler(request: NextRequest, path: string[]) {
   }
   if (path[0]==="products" && path[1]) {
     if (!allowed(auth,["owner","admin","manager"])) return fail("Not allowed.",403);
-    const current=await query("SELECT id,stock_qty,track_stock FROM restora_products WHERE id=$1 AND restaurant_id=$2",[path[1],auth.restaurantId]);
+    const current=await query("SELECT p.id,p.stock_qty,p.track_stock,COALESCE((SELECT sum(i.qty) FROM restora_order_items i JOIN restora_orders o ON o.id=i.order_id WHERE i.product_id=p.id AND o.restaurant_id=$2 AND o.closed_at IS NULL AND i.paid=false),0) AS reserved_qty FROM restora_products p WHERE p.id=$1 AND p.restaurant_id=$2",[path[1],auth.restaurantId]);
     if (!current.rowCount) return fail("Product not found.",404);
     const name=data.name===undefined?null:String(data.name).trim();
     if (name!==null&&!name) return fail("Product name cannot be empty.");
@@ -434,17 +448,21 @@ async function patchHandler(request: NextRequest, path: string[]) {
     }
     const stockQty=data.stockQty===undefined?null:Number(data.stockQty);
     if (stockQty!==null&&(!Number.isFinite(stockQty)||stockQty<0)) return fail("Stock quantity must be zero or greater.");
+    if(stockQty!==null&&stockQty<Number(current.rows[0].reserved_qty))return fail("Stock cannot be set below the quantity reserved by open orders.",409);
     const trackStock=typeof data.trackStock==="boolean"?data.trackStock:null;
     const available=typeof data.available==="boolean"?data.available:null;
     const costPrice=data.costPrice===undefined?null:Number(data.costPrice);
     if(costPrice!==null&&(!Number.isFinite(costPrice)||costPrice<0))return fail("Cost price must be zero or greater.");
     const expiresOn=data.expiresOn===undefined?null:(data.expiresOn?String(data.expiresOn):null);
     const batchNumber=data.batchNumber===undefined?null:String(data.batchNumber);
-    const r=await query("UPDATE restora_products SET name=COALESCE($3,name),category_id=CASE WHEN $4 THEN $5::uuid ELSE category_id END,sku=COALESCE($6,sku),price=COALESCE($7,price),station=COALESCE($8,station),track_stock=COALESCE($9,track_stock),stock_qty=COALESCE($10,stock_qty),available=COALESCE($11,available),cost_price=COALESCE($12,cost_price),batch_number=COALESCE($13,batch_number),expires_on=CASE WHEN $14 THEN $15::date ELSE expires_on END WHERE id=$1 AND restaurant_id=$2 RETURNING *",[path[1],auth.restaurantId,name,categoryId!==undefined,categoryId??null,sku,price,data.station===undefined?null:String(data.station),trackStock,stockQty,available,costPrice,batchNumber,data.expiresOn!==undefined,expiresOn]);
-    if(stockQty!==null&&Number(stockQty)!==Number(current.rows[0].stock_qty)){
-      const difference=Number(stockQty)-Number(current.rows[0].stock_qty);
-      await query("INSERT INTO restora_stock_movements (restaurant_id,product_id,user_id,movement_type,quantity,reason) VALUES ($1,$2,$3,'adjustment',$4,'Manual stock adjustment')",[auth.restaurantId,path[1],auth.id,difference]);
-    }
+    const r=await transaction(async(client)=>{
+      const updated=await client.query("UPDATE restora_products SET name=COALESCE($3,name),category_id=CASE WHEN $4 THEN $5::uuid ELSE category_id END,sku=COALESCE($6,sku),price=COALESCE($7,price),station=COALESCE($8,station),track_stock=COALESCE($9,track_stock),stock_qty=COALESCE($10,stock_qty),available=COALESCE($11,available),cost_price=COALESCE($12,cost_price),batch_number=COALESCE($13,batch_number),expires_on=CASE WHEN $14 THEN $15::date ELSE expires_on END WHERE id=$1 AND restaurant_id=$2 RETURNING *",[path[1],auth.restaurantId,name,categoryId!==undefined,categoryId??null,sku,price,data.station===undefined?null:String(data.station),trackStock,stockQty,available,costPrice,batchNumber,data.expiresOn!==undefined,expiresOn]);
+      if(stockQty!==null&&Number(stockQty)!==Number(current.rows[0].stock_qty)){
+        const difference=Number(stockQty)-Number(current.rows[0].stock_qty);
+        await client.query("INSERT INTO restora_stock_movements (restaurant_id,product_id,user_id,movement_type,quantity,reason) VALUES ($1,$2,$3,'adjustment',$4,'Manual stock adjustment')",[auth.restaurantId,path[1],auth.id,difference]);
+      }
+      return updated;
+    });
     await audit(auth,"product_updated","product",path[1],{name,price,stockQty,available,costPrice,expiresOn,batchNumber});
     return json({ok:true,product:r.rows[0]});
   }
