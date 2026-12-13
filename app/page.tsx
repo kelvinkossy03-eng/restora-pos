@@ -530,7 +530,7 @@ export default function Home(){
         <section className="restora-live-work">
           <div className="restora-section-heading compact"><div><span className="section-index">03 / LIVE WORK</span><h2>On the move</h2><p>Tickets that still need attention.</p></div><button className="restora-text-link" onClick={()=>setTab(isRestaurant&&role!=="cashier"?"kitchen":canViewFinancial?"cashier":"pos")}>{isRestaurant&&role!=="cashier"?"Open kitchen":canViewFinancial?"Open checkout":"View sales"} <ArrowRight size={15}/></button></div>
           <div className="restora-ticket-list">
-            {displayOrders.slice(0,6).map((order,index)=><button className="restora-ticket-row" key={order.id} onClick={()=>{setActiveOrder(order);setTab("cashier")}}>
+            {displayOrders.slice(0,6).map((order,index)=><button className="restora-ticket-row" key={order.id} onClick={()=>{setActiveOrder(order);setTab(canViewFinancial?"cashier":isRestaurant?"kitchen":"pos")}}>
               <span className="restora-ticket-index">{String(index+1).padStart(2,"0")}</span>
               <span className="restora-ticket-main"><b>{order.table_label||"Takeaway"}</b><small>{order.customer_name||"Walk-in"} · {unpaid(order).length} items · {dateTime(order.created_at)}</small></span>
               <span className={"restora-ticket-status "+statusTone(order.items.find(i=>!i.paid)?.status||"pending")}>{order.items.find(i=>!i.paid)?.status||"pending"}</span>
