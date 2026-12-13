@@ -157,7 +157,7 @@ export default function Home(){
     {id:"kitchen" as Tab,label:"Kitchen",icon:ChefHat,roles:["owner","admin","manager","waiter","kitchen"]},
     {id:"cashier" as Tab,label:isRestaurant?"Cashier":"Checkout",icon:Wallet,roles:["owner","admin","manager","cashier"]},
     {id:"reports" as Tab,label:"Reports",icon:BarChart3,roles:["owner","admin","manager","cashier"]},
-    {id:"manage" as Tab,label:"Admin",icon:Settings,roles:["owner","admin","manager"]}
+    {id:"manage" as Tab,label:"Manage",icon:Settings,roles:["owner","admin","manager"]}
   ].filter(item=>item.roles.includes(role)&&(item.id!=="kitchen"||isRestaurant));
   const firstAvailableTab=nav[0]?.id||"pos";
   const currentTabAllowed=nav.some(item=>item.id===tab);
@@ -591,13 +591,25 @@ export default function Home(){
           </div>
           {stockMovements.length>0&&<div className="stock-history"><div className="category-admin-title"><b>Recent stock movements</b><small>Latest adjustments and sales</small></div>{stockMovements.slice(0,8).map(move=><div className="stock-history-row" key={move.id}><div><b>{move.product_name||"Removed item"}</b><small>{String(move.movement_type).replace("_"," ")} · {move.reason||"Stock update"}{move.reference?" · "+move.reference:""} · {move.staff_name||"System"}</small></div><strong className={Number(move.quantity)>=0?"stock-in":"stock-out"}>{Number(move.quantity)>0?"+":""}{Number(move.quantity)}</strong></div>)}</div>}
         </div>
-        {isRestaurant&&<div className="admin-section" id="admin-floor">
+        {hasTableService&&<div className="admin-section" id="admin-floor">
           <div className="admin-section-head"><div><span className="eyebrow">FLOOR PLAN</span><h2>Tables and service areas</h2><p>Only create the tables and sections your business actually uses.</p></div>{hasTableService?<Button onClick={()=>openTableForm()}><Plus size={16}/> Add table</Button>:<Button kind="soft" onClick={openSettings}>Enable table service</Button>}</div>
           <div className="resource-list">{tables.map(table=><div className="resource-row" key={table.id}><div><b>{table.label}</b><small>{table.section||"Main floor"} · {table.seats||4} seats</small></div><div className="resource-actions"><button onClick={()=>openTableForm(table)}><PencilIcon/> Edit</button><button className="danger-text" onClick={()=>archiveTable(table.id)}><TrashIcon/> Remove</button></div></div>)}{tables.length===0&&<div className="empty-state"><Table2 size={20}/><b>No tables or service areas yet</b><span>Add only the locations you actually use.</span></div>}</div>
         </div>}
         <div className="admin-section" id="admin-team">
           <div className="admin-section-head"><div><span className="eyebrow">PEOPLE & ACCESS</span><h2>Team and permissions</h2><p>Create staff logins, assign roles, change PINs and disable or restore access.</p></div><Button onClick={()=>openStaffForm()}><Plus size={16}/> Add team member</Button></div>
-          <div className="team-role-summary">{[["admin","Admins"],["manager","Managers"],["waiter",isRestaurant?"Waiters":"Sales"],["kitchen","Kitchen"],["cashier","Cashiers"]].map(([r,label])=><div key={r}><b>{users.filter(u=>u.role===r&&u.active).length}</b><span>{label}</span></div>)}</div>
+          <div className="team-onboarding">
+            <div className="team-onboarding-icon"><Users size={19}/></div>
+            <div><b>Set up your team in minutes</b><p>Add each employee, choose their job and create a private PIN. They sign in with their own username and PIN.</p><small>1. Add staff · 2. Choose a role · 3. Set PIN · 4. Share their login</small></div>
+            <Button kind="soft" onClick={()=>openStaffForm()}><Plus size={15}/> Add staff</Button>
+          </div>
+          <div className="team-role-guide">
+            <div><b>Waiter</b><span>Take orders and serve food</span></div>
+            <div><b>Cashier</b><span>Collect payments and print receipts</span></div>
+            {isRestaurant&&<div><b>Kitchen</b><span>Prepare and update tickets</span></div>}
+            <div><b>Manager</b><span>Supervise daily operations</span></div>
+            <div><b>Admin</b><span>Manage business operations</span></div>
+          </div>
+                    <div className="team-role-summary">{[["admin","Admins"],["manager","Managers"],["waiter",isRestaurant?"Waiters":"Sales"],["kitchen","Kitchen"],["cashier","Cashiers"]].map(([r,label])=><div key={r}><b>{users.filter(u=>u.role===r&&u.active).length}</b><span>{label}</span></div>)}</div>
           <div className="team-list">{users.map(u=><div className={"team-member "+(!u.active?"is-archived":"")} key={u.id}>
             <div className="team-avatar">{String(u.name||"?").slice(0,1).toUpperCase()}</div>
             <div className="team-member-info"><b>{u.name}</b><small>@{u.username} · {u.active?"Active":"Disabled"}</small></div>
