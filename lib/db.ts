@@ -37,7 +37,8 @@ const schema = [
   "CREATE TABLE IF NOT EXISTS restora_audit_events (id bigserial PRIMARY KEY, restaurant_id uuid NOT NULL REFERENCES restora_restaurants(id) ON DELETE CASCADE, user_id uuid REFERENCES restora_users(id) ON DELETE SET NULL, action text NOT NULL, entity text NOT NULL, entity_id text NOT NULL DEFAULT '', details jsonb NOT NULL DEFAULT '{}'::jsonb, created_at timestamptz NOT NULL DEFAULT now())",
   "CREATE INDEX IF NOT EXISTS restora_orders_open_idx ON restora_orders(restaurant_id, closed_at, created_at DESC)",
   "CREATE INDEX IF NOT EXISTS restora_items_order_idx ON restora_order_items(order_id, created_at)",
-  "CREATE INDEX IF NOT EXISTS restora_payments_time_idx ON restora_payments(restaurant_id, created_at DESC)"
+  "CREATE INDEX IF NOT EXISTS restora_payments_time_idx ON restora_payments(restaurant_id, created_at DESC)",
+  "CREATE UNIQUE INDEX IF NOT EXISTS restora_one_open_shift_uq ON restora_shifts(restaurant_id) WHERE closed_at IS NULL"
 ];
 
 export function getPool() {
