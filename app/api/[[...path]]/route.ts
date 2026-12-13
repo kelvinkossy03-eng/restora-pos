@@ -292,6 +292,7 @@ async function postHandler(request: NextRequest, path: string[]) {
     if (!allowed(auth,["owner","admin","manager"])) return fail("Not allowed.",403);
     const name=String(data.name||"").trim(),username=String(data.username||"").trim().toLowerCase(),role=String(data.role||"");
     if (!name || !username || !["admin","manager","waiter","kitchen","cashier"].includes(role)) return fail("Enter a name, username and valid staff role.");
+    if(role==="kitchen"){const business=await query("SELECT business_type FROM restora_restaurants WHERE id=$1",[auth.restaurantId]);if(business.rows[0]?.business_type!=="restaurant")return fail("Kitchen staff roles are only available for restaurant workspaces.",400);}
     if (["manager","admin"].includes(role) && auth.role!=="owner") return fail("Only the Director can create an Admin or Manager.",403);
     const duplicate=await query("SELECT id FROM restora_users WHERE lower(username)=lower($1) LIMIT 1",[username]);
     if(duplicate.rowCount)return fail("That username is already in use. Choose another.",409);
@@ -327,6 +328,7 @@ async function postHandler(request: NextRequest, path: string[]) {
   if (endpoint === "settings") {
     if (!allowed(auth,["owner","admin","manager"])) return fail("Not allowed.",403);
     const businessType = ["restaurant","pharmacy","retail","supermarket","other"].includes(String(data.businessType)) ? String(data.businessType) : "restaurant";
+    if(businessType!=="restaurant"){const kitchenStaff=await query("SELECT id FROM restora_users WHERE restaurant_id=$1 AND role='kitchen' AND active=true LIMIT 1",[auth.restaurantId]);if(kitchenStaff.rowCount)return fail("Reassign or disable active kitchen staff before changing this business type.",409);}
     const r=await query("UPDATE restora_restaurants SET name=$2,phone=$3,address=$4,receipt_footer=$5,tax_rate=$6,service_rate=$7,currency=$8,business_type=$9,has_tables=$10,low_stock_threshold=$11 WHERE id=$1 RETURNING id,name,phone,address,currency,business_type,has_tables,low_stock_threshold,tax_rate,service_rate,receipt_footer",[auth.restaurantId,String(data.name||"My Business"),String(data.phone||""),String(data.address||""),String(data.receiptFooter||"Thank you. Please come again."),Math.min(100,Math.max(0,Number(data.taxRate)||0)),Math.min(100,Math.max(0,Number(data.serviceRate)||0)),String(data.currency||"NGN"),businessType,businessType==="restaurant"&&data.hasTables===true,data.lowStockThreshold===undefined?5:Math.max(0,Number(data.lowStockThreshold)||0)]);
     return json({ok:true,restaurant:r.rows[0]});
   }
@@ -353,6 +355,7 @@ async function patchHandler(request: NextRequest, path: string[]) {
     if (existing.role==="owner") return fail("The Director account cannot be changed here.",403);
     const nextRole=data.role===undefined?existing.role:String(data.role);
     if (!["admin","manager","waiter","kitchen","cashier"].includes(nextRole)) return fail("Choose a valid staff role.");
+    if(nextRole==="kitchen"){const business=await query("SELECT business_type FROM restora_restaurants WHERE id=$1",[auth.restaurantId]);if(business.rows[0]?.business_type!=="restaurant")return fail("Kitchen staff roles are only available for restaurant workspaces.",400);}
     if ((["manager","admin"].includes(nextRole)||["manager","admin"].includes(existing.role)) && auth.role!=="owner") return fail("Only the Director can manage Admin and Manager accounts.",403);
     const active=typeof data.active==="boolean"?data.active:null;
     const name=data.name===undefined?null:String(data.name).trim();
