@@ -457,6 +457,10 @@ async function patchHandler(request: NextRequest, path: string[]) {
     const batchNumber=data.batchNumber===undefined?null:String(data.batchNumber);
     const r=await transaction(async(client)=>{
       const updated=await client.query("UPDATE restora_products SET name=COALESCE($3,name),category_id=CASE WHEN $4 THEN $5::uuid ELSE category_id END,sku=COALESCE($6,sku),price=COALESCE($7,price),station=COALESCE($8,station),track_stock=COALESCE($9,track_stock),stock_qty=COALESCE($10,stock_qty),available=COALESCE($11,available),cost_price=COALESCE($12,cost_price),batch_number=COALESCE($13,batch_number),expires_on=CASE WHEN $14 THEN $15::date ELSE expires_on END WHERE id=$1 AND restaurant_id=$2 RETURNING *",[path[1],auth.restaurantId,name,categoryId!==undefined,categoryId??null,sku,price,data.station===undefined?null:String(data.station),trackStock,stockQty,available,costPrice,batchNumber,data.expiresOn!==undefined,expiresOn]);
+      if(stockQty!==null){
+        const liveReservations=await client.query("SELECT COALESCE(sum(i.qty),0) AS reserved FROM restora_order_items i JOIN restora_orders o ON o.id=i.order_id WHERE i.product_id=$1 AND o.restaurant_id=$2 AND o.closed_at IS NULL AND i.paid=false",[path[1],auth.restaurantId]);
+        if(stockQty<Number(liveReservations.rows[0].reserved))throw Object.assign(new Error("Stock cannot be set below the quantity reserved by open orders."),{status:409});
+      }
       if(stockQty!==null&&Number(stockQty)!==Number(current.rows[0].stock_qty)){
         const difference=Number(stockQty)-Number(current.rows[0].stock_qty);
         await client.query("INSERT INTO restora_stock_movements (restaurant_id,product_id,user_id,movement_type,quantity,reason) VALUES ($1,$2,$3,'adjustment',$4,'Manual stock adjustment')",[auth.restaurantId,path[1],auth.id,difference]);
