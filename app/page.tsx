@@ -10,7 +10,7 @@ import {
 
 type AnyRow = Record<string, any>;
 type Tab = "pos" | "kitchen" | "cashier" | "reports" | "manage";
-type Product = { id:string; category_id:string|null; name:string; sku?:string; price:string|number; cost_price?:string|number; batch_number?:string; expires_on?:string|null; station:string; track_stock:boolean; stock_qty:string|number; available:boolean };
+type Product = { id:string; category_id:string|null; name:string; sku?:string; price:string|number; cost_price?:string|number; batch_number?:string; expires_on?:string|null; station:string; track_stock:boolean; stock_qty:string|number; available:boolean; expired?:boolean };
 type Item = { id:string; productId:string|null; name:string; price:string|number; qty:string|number; note:string; status:string; plate:number; paid:boolean };
 type Order = { id:string; table_id:string|null; table_label:string|null; order_type:string; customer_name:string; note:string; created_at:string; updated_at:string; items:Item[] };
 
@@ -149,7 +149,7 @@ export default function Home(){
     return Number.isFinite(daysUntil)&&daysUntil<=30;
   });
   const readyOrders=displayOrders.filter(o=>o.items.some(i=>!i.paid&&i.status==="ready"));
-  const selectedProducts=products.filter(p=>p.available&&(!category||category==="all"||p.category_id===category)&&p.name.toLowerCase().includes(queryText.toLowerCase()));
+  const selectedProducts=products.filter(p=>p.available&&!p.expired&&(!category||category==="all"||p.category_id===category)&&p.name.toLowerCase().includes(queryText.toLowerCase()));
   const canManage=["owner","admin","manager"].includes(role);
   const nav: Array<{id:Tab;label:string;icon:any;roles:string[]}>=[
     {id:"pos" as Tab,label:isRestaurant?"Orders":"Sales",icon:ShoppingBag,roles:["owner","admin","manager","waiter","cashier"]},
