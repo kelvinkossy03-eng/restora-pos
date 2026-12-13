@@ -43,12 +43,14 @@ const schema = [
 export function getPool() {
   if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is not configured. Connect your Neon PostgreSQL database in Vercel.");
   if (!global.restoraPool) {
+    const connectionUrl = new URL(process.env.DATABASE_URL);
+    const localDatabase = ["localhost","127.0.0.1"].includes(connectionUrl.hostname);
+    if (!localDatabase) connectionUrl.searchParams.set("sslmode","verify-full");
     global.restoraPool = new Pool({
-      connectionString: process.env.DATABASE_URL,
+      connectionString: connectionUrl.toString(),
       max: 5,
       idleTimeoutMillis: 10000,
-      connectionTimeoutMillis: 10000,
-      ssl: process.env.DATABASE_URL.includes("localhost") ? undefined : { rejectUnauthorized: false }
+      connectionTimeoutMillis: 10000
     });
   }
   return global.restoraPool;
