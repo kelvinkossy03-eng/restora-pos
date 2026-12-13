@@ -1557,3 +1557,162 @@ input:focus,select:focus,textarea:focus{outline:2px solid #ff765d35!important;bo
  .signal-action{font-size:7px}
  .restora-signal-clear{min-height:52px}
 }
+
+
+/* RESTORA QUALITY PASS — readable hierarchy and consistent task surfaces */
+body{font-size:14px;line-height:1.5;letter-spacing:-.012em}
+.page{padding-top:30px}
+.page-heading{margin-bottom:25px;gap:18px}
+.page-heading h1{font-size:clamp(34px,3.2vw,46px);line-height:1.02;letter-spacing:-.07em}
+.page-heading p{font-size:13px;line-height:1.6;max-width:58ch;color:#aeb4ac}
+.eyebrow,.section-index{font-size:9px;letter-spacing:.16em}
+.btn{min-height:45px;padding:0 16px;font-size:12px;border-radius:9px;letter-spacing:0}
+label{font-size:11px;font-weight:700}
+input,select,textarea{font-size:13px!important;min-height:44px;padding:0 12px}
+.form-grid{gap:14px}
+.form-grid label{gap:6px}
+.muted,.fine-print{font-size:11px;line-height:1.55}
+.error-line{font-size:11px;line-height:1.5;padding:9px 11px;border-radius:8px}
+.alert-bar{font-size:12px;padding:10px 13px;border-radius:8px}
+.toast{font-size:11px;padding:11px 15px;border-radius:9px}
+.section-head h2{font-size:20px;letter-spacing:-.045em}
+.section-head p{font-size:11px;line-height:1.5}
+.mini-stats>div{padding:17px 18px}
+.mini-stats span{font-size:9px}
+.mini-stats b{font-size:29px}
+.mini-stats small{font-size:10px}
+.admin-section{padding:21px;margin-top:16px}
+.admin-section-head{gap:14px;margin-bottom:17px}
+.admin-section-head h2{font-size:21px;letter-spacing:-.05em}
+.admin-section-head p{font-size:11px;line-height:1.5}
+.admin-overview>article{padding:17px 19px}
+.admin-overview small{font-size:10px}
+.admin-overview b{font-size:27px}
+.admin-overview em{font-size:9px}
+.category-admin-title>b{font-size:11px}
+.category-admin-chip>span{font-size:11px}
+.inventory-row{padding:15px 10px}
+.inventory-product-info>b{font-size:13px}
+.inventory-product-info>small{font-size:10px;line-height:1.5}
+.inventory-values>b{font-size:12px}
+.inventory-values>small{font-size:10px}
+.resource-row{padding:15px 7px}
+.resource-row>div:first-child b{font-size:12px}
+.resource-row>div:first-child small{font-size:10px}
+.team-member{padding:14px 4px}
+.team-member-info>b{font-size:12px}
+.team-member-info>small{font-size:10px}
+.team-role-summary>div{padding:10px}
+.team-role-summary b{font-size:20px}
+.team-role-summary span{font-size:9px}
+.kanban{gap:13px}
+.kanban-column{padding:14px}
+.column-head{height:44px}
+.column-head b{font-size:12px}
+.column-head em{font-size:9px}
+.kitchen-card{padding:15px}
+.kitchen-card-top b{font-size:15px}
+.kitchen-card-top small{font-size:10px}
+.kitchen-item b{font-size:12px}
+.kitchen-item small{font-size:10px}
+.bill-card{padding:18px}
+.bill-card h3{font-size:20px}
+.bill-card p{font-size:11px}
+.bill-total{font-size:28px}
+.menu-product{padding:13px;min-height:112px}
+.menu-product b{font-size:12px}
+.menu-product small{font-size:11px}
+.menu-product em{font-size:9px}
+.category-pills button{font-size:10px;padding:10px 13px}
+.cart-heading b{font-size:13px}
+.cart-item>div:first-child b{font-size:12px}
+.cart-item>div:first-child small{font-size:10px}
+.payment-items{gap:0}
+.pay-item{padding:12px 2px}
+.pay-item b{font-size:12px}
+.pay-item small{font-size:10px}
+.payment-summary{padding:13px}
+.payment-summary span{font-size:11px}
+.payment-summary b{font-size:13px}
+.receipt{font-size:12px}
+.receipt-line{font-size:11px}
+.receipt-line.total{font-size:14px}
+.report-row{padding:14px 8px}
+.report-name b{font-size:12px}
+.report-name small{font-size:10px}
+.report-row> b{font-size:12px}
+.entry-intro h1{font-size:clamp(38px,5vw,56px)}
+.entry-intro p{font-size:13px;line-height:1.65}
+.entry-area{min-height:83px;padding:14px 16px}
+.entry-area-copy b{font-size:15px}
+.entry-area-copy small{font-size:10px}
+.entry-area-hint{font-size:8px}
+.entry-login{padding:24px}
+.entry-login h1{font-size:30px}
+.entry-login-copy{font-size:12px;line-height:1.6}
+.entry-login label{font-size:11px}
+.brand-auth-form .form-grid label{font-size:11px}
+.brand-auth-form input,.brand-auth-form select{font-size:12px!important}
+.brand-auth-description{font-size:12px;line-height:1.65}
+.brand-auth-form-inner .fine-print{font-size:10px}
+.restora-table-search input{font-size:12px!important}
+.restora-filters button{font-size:10px}
+.restora-table>strong{font-size:23px}
+.restora-table-detail{font-size:9px}
+.restora-state{font-size:8px}
+.restora-table-foot>b{font-size:10px}
+.restora-table-foot>span{font-size:9px}
+.restora-ticket-main b{font-size:12px}
+.restora-ticket-main small{font-size:10px}
+.restora-ticket-row>strong{font-size:11px}
+.restora-signal>b{font-size:12px}
+.restora-signal>small{font-size:10px}
+.signal-action{font-size:9px}
+@media(max-width:760px){
+ .page{padding-top:21px}
+ .page-heading{margin-bottom:19px}
+ .page-heading h1{font-size:32px;line-height:1.04}
+ .page-heading p{font-size:12px}
+ .btn{min-height:43px;font-size:11px}
+ .form-grid{gap:12px}
+ input,select,textarea{font-size:13px!important;min-height:45px}
+ .mini-stats>div{padding:12px 10px}
+ .mini-stats span{font-size:9px}
+ .mini-stats b{font-size:24px}
+ .mini-stats small{font-size:9px}
+ .admin-section{padding:15px 12px}
+ .admin-section-head h2{font-size:19px}
+ .admin-section-head p{font-size:10px}
+ .admin-overview>article{padding:10px 7px}
+ .admin-overview small{font-size:8px}
+ .admin-overview b{font-size:21px}
+ .admin-overview em{font-size:8px}
+ .inventory-product-info>b{font-size:12px}
+ .inventory-product-info>small{font-size:9px}
+ .inventory-values>b{font-size:11px}
+ .inventory-values>small{font-size:9px}
+ .team-member-info>b{font-size:11px}
+ .team-member-info>small{font-size:9px}
+ .mobile-nav button{font-size:10px}
+ .mobile-nav-label{font-size:9px}
+ .restora-table>strong{font-size:21px}
+ .restora-table-detail{font-size:8px}
+ .restora-state{font-size:7px}
+ .restora-table-foot>b{font-size:9px}
+ .restora-table-foot>span{font-size:8px}
+ .restora-signals-head h2{font-size:17px}
+ .restora-signal>b{font-size:11px}
+ .restora-signal>small{font-size:9px}
+ .signal-action{font-size:8px}
+ .entry-intro h1{font-size:42px}
+ .entry-intro p{font-size:12px}
+ .entry-area{min-height:76px;padding:12px}
+ .entry-area-copy b{font-size:14px}
+ .entry-area-copy small{font-size:9px}
+ .entry-area-hint{font-size:7px}
+ .entry-login{padding:20px 16px}
+ .entry-login h1{font-size:27px}
+ .entry-login-copy{font-size:11px}
+ .brand-auth-form-inner h2{font-size:32px}
+ .brand-auth-description{font-size:11px}
+}
