@@ -561,7 +561,13 @@ export default function Home(){
           <article><span className="admin-overview-icon"><AlertTriangle size={17}/></span><div><small>Low stock</small><b>{products.filter(p=>p.available&&p.track_stock&&Number(p.stock_qty)<=Number(restaurant.low_stock_threshold??5)).length}</b><em>At or below reorder level</em></div></article>
           <article><span className="admin-overview-icon"><Users size={17}/></span><div><small>Team members</small><b>{users.filter(u=>u.active).length}</b><em>Active accounts</em></div></article>
         </div>
-        <div className="admin-section">
+        <nav className="admin-anchor-nav" aria-label="Admin sections">
+          <button onClick={()=>document.getElementById("admin-catalogue")?.scrollIntoView({behavior:"smooth",block:"start"})}><Package size={15}/> Catalogue</button>
+          {isRestaurant&&<button onClick={()=>document.getElementById("admin-floor")?.scrollIntoView({behavior:"smooth",block:"start"})}><Table2 size={15}/> Floor plan</button>}
+          <button onClick={()=>document.getElementById("admin-team")?.scrollIntoView({behavior:"smooth",block:"start"})}><Users size={15}/> Team & access</button>
+          <button onClick={()=>document.getElementById("admin-profile")?.scrollIntoView({behavior:"smooth",block:"start"})}><Settings size={15}/> Business profile</button>
+        </nav>
+        <div className="admin-section" id="admin-catalogue">
           <div className="admin-section-head"><div><span className="eyebrow">CATALOGUE</span><h2>{productPlural}</h2><p>Add, edit, archive, price and track stock for every item.</p></div><div className="admin-header-actions"><Button kind="soft" onClick={()=>{setStockForm({productId:products.find(p=>p.available)?.id||"",quantity:"",costPrice:"",supplier:"",reason:"Stock received"});setModal("stock")}} disabled={!products.some(p=>p.available)}><Package size={16}/> Receive stock</Button><Button onClick={()=>openProductForm()}><Plus size={16}/> Add {productLabel.toLowerCase()}</Button></div></div>
           <div className="category-admin">
             <div className="category-admin-title"><b>Categories</b><button className="text-btn" onClick={()=>openCategoryForm()}><Plus size={14}/> Add category</button></div>
@@ -585,11 +591,11 @@ export default function Home(){
           </div>
           {stockMovements.length>0&&<div className="stock-history"><div className="category-admin-title"><b>Recent stock movements</b><small>Latest adjustments and sales</small></div>{stockMovements.slice(0,8).map(move=><div className="stock-history-row" key={move.id}><div><b>{move.product_name||"Removed item"}</b><small>{String(move.movement_type).replace("_"," ")} · {move.reason||"Stock update"}{move.reference?" · "+move.reference:""} · {move.staff_name||"System"}</small></div><strong className={Number(move.quantity)>=0?"stock-in":"stock-out"}>{Number(move.quantity)>0?"+":""}{Number(move.quantity)}</strong></div>)}</div>}
         </div>
-        {isRestaurant&&<div className="admin-section">
+        {isRestaurant&&<div className="admin-section" id="admin-floor">
           <div className="admin-section-head"><div><span className="eyebrow">FLOOR PLAN</span><h2>Tables and service areas</h2><p>Only create the tables and sections your business actually uses.</p></div>{hasTableService?<Button onClick={()=>openTableForm()}><Plus size={16}/> Add table</Button>:<Button kind="soft" onClick={openSettings}>Enable table service</Button>}</div>
           <div className="resource-list">{tables.map(table=><div className="resource-row" key={table.id}><div><b>{table.label}</b><small>{table.section||"Main floor"} · {table.seats||4} seats</small></div><div className="resource-actions"><button onClick={()=>openTableForm(table)}><PencilIcon/> Edit</button><button className="danger-text" onClick={()=>archiveTable(table.id)}><TrashIcon/> Remove</button></div></div>)}{tables.length===0&&<div className="empty-state"><Table2 size={20}/><b>No tables or service areas yet</b><span>Add only the locations you actually use.</span></div>}</div>
         </div>}
-        <div className="admin-section">
+        <div className="admin-section" id="admin-team">
           <div className="admin-section-head"><div><span className="eyebrow">PEOPLE & ACCESS</span><h2>Team and permissions</h2><p>Create staff logins, assign roles, change PINs and disable or restore access.</p></div><Button onClick={()=>openStaffForm()}><Plus size={16}/> Add team member</Button></div>
           <div className="team-role-summary">{[["admin","Admins"],["manager","Managers"],["waiter",isRestaurant?"Waiters":"Sales"],["kitchen","Kitchen"],["cashier","Cashiers"]].map(([r,label])=><div key={r}><b>{users.filter(u=>u.role===r&&u.active).length}</b><span>{label}</span></div>)}</div>
           <div className="team-list">{users.map(u=><div className={"team-member "+(!u.active?"is-archived":"")} key={u.id}>
@@ -600,7 +606,7 @@ export default function Home(){
           </div>)}</div>
           <div className="team-hint"><ShieldCheck size={15}/> Director controls Admin and Manager appointments. Admins can manage day-to-day staff, catalogue and stock without owning the business.</div>
         </div>
-        <div className="admin-section business-profile-card">
+        <div className="admin-section business-profile-card" id="admin-profile">
           <div className="admin-section-head"><div><span className="eyebrow">BUSINESS PROFILE</span><h2>{restaurant.name||"Your business"}</h2><p>{businessTypeLabel} · {restaurant.currency||"NGN"} currency · {hasTableService?"Table service enabled":"No table service"}</p></div><Button kind="soft" onClick={openSettings}><PencilIcon/> Edit profile</Button></div>
           <div className="profile-summary"><span>{restaurant.phone||"No phone added"}</span><span>{restaurant.address||"No address added"}</span><span>Low-stock alert at {restaurant.low_stock_threshold??5} units</span></div>
         </div>
