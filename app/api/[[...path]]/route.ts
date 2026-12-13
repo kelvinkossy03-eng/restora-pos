@@ -127,6 +127,24 @@ async function postHandler(request: NextRequest, path: string[]) {
   if (endpoint === "auth/logout") return json({ ok: true }, 200, { "Set-Cookie": sessionCookie("",true) });
 
   const auth = await requireAuth(request);
+  if (endpoint === "inventory/adjust") {
+    if (!allowed(auth,["owner","admin","manager"])) return fail("Not allowed.",403);
+    const productId=String(data.productId||"");
+    const quantity=Number(data.quantity);
+    if(!productId||!Number.isFinite(quantity)||quantity===0)return fail("Choose a product and enter a non-zero stock quantity.");
+    const current=await query("SELECT id,stock_qty FROM restora_products WHERE id=$1 AND restaurant_id=$2 AND available=true FOR UPDATE",[productId,auth.restaurantId]);
+    if(!current.rowCount)return fail("Product not found or archived.",404);
+    if(Number(current.rows[0].stock_qty)+quantity<0)return fail("Stock cannot be reduced below zero.");
+    const costPrice=data.costPrice===undefined?null:Number(data.costPrice);
+    if(costPrice!==null&&(!Number.isFinite(costPrice)||costPrice<0))return fail("Enter a valid unit cost.");
+    const updated=await query("UPDATE restora_products SET track_stock=true,stock_qty=stock_qty+$3,cost_price=COALESCE($4,cost_price) WHERE id=$1 AND restaurant_id=$2 RETURNING id,stock_qty,cost_price",[productId,auth.restaurantId,quantity,costPrice]);
+    const movementType=quantity>0?"purchase":"adjustment";
+    const reason=String(data.reason|| (quantity>0?"Stock received":"Stock correction"));
+    const supplier=String(data.supplier||"");
+    await query("INSERT INTO restora_stock_movements (restaurant_id,product_id,user_id,movement_type,quantity,reason,reference) VALUES ($1,$2,$3,$4,$5,$6,$7)",[auth.restaurantId,productId,auth.id,movementType,quantity,reason,supplier]);
+    await audit(auth,"stock_adjusted","product",productId,{quantity,movementType,reason,supplier});
+    return json({ok:true,product:updated.rows[0]});
+  }
   if (endpoint === "orders") {
     if (!allowed(auth, ["owner","admin","manager","waiter"])) return fail("Not allowed.",403);
     const items = Array.isArray(data.items) ? data.items : [];
