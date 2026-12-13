@@ -356,7 +356,7 @@ export default function Home(){
               <button className={tableFilter==="available"?"active":""} onClick={()=>setTableFilter("available")}>Available <span>{freeTableCount}</span></button>
               <button className={tableFilter==="occupied"?"active":""} onClick={()=>setTableFilter("occupied")}>Occupied <span>{occupiedTableIds.size}</span></button>
               <button className={tableFilter==="ready"?"active":""} onClick={()=>setTableFilter("ready")}>Food ready <span>{readyTableCount}</span></button>
-            </div>}
+            </div>
           </div>
           <div className="floor-grid">
             {visibleTables.map(t=>{
@@ -371,12 +371,12 @@ export default function Home(){
                 <span className="floor-table-action">{order?"View order":"Start order"} <ArrowRight size={14}/></span>
               </button>;
             })}
-            {canManage&&<button className="floor-table floor-add-card" onClick={addTable}><span className="floor-add-circle"><Plus size={20}/></span><strong>Add a table</strong><span className="floor-table-detail">Set up another dining space</span></button>}
+            {canManage&&<button className="floor-table floor-add-card" onClick={()=>openTableForm()}><span className="floor-add-circle"><Plus size={20}/></span><strong>Add a table</strong><span className="floor-table-detail">Set up another dining space</span></button>}
             {visibleTables.length===0&&!canManage&&<div className="empty-state floor-empty"><Table2 size={22}/><b>No tables match this filter</b><span>Try another filter or search.</span></div>}
           </div>
-        </div>
+        </div>}
         <div className="active-orders-section">
-          <div className="floor-section-head compact"><div><span className="eyebrow">IN PROGRESS</span><h2>Active orders</h2><p>Recent tickets moving through service.</p></div><button className="text-btn" onClick={()=>setTab("kitchen")}>{isRestaurant?"Kitchen queue":"Open checkout"} <ArrowRight size={15}/></button></div>
+          <div className="floor-section-head compact"><div><span className="eyebrow">IN PROGRESS</span><h2>Active orders</h2><p>Recent tickets moving through service.</p></div><button className="text-btn" onClick={()=>setTab(isRestaurant?"kitchen":"cashier")}>{isRestaurant?"Kitchen queue":"Open checkout"} <ArrowRight size={15}/></button></div>
           <div className="ticket-list">{displayOrders.slice(0,5).map(order=><button className="ticket-row" key={order.id} onClick={()=>{setActiveOrder(order);setTab("cashier")}}><div className="ticket-icon"><Utensils size={18}/></div><div className="ticket-name"><b>{order.table_label||"Takeaway"}</b><small>{order.customer_name||"Walk-in"} · {unpaid(order).length} items · {dateTime(order.created_at)}</small></div><span className={"status-tag "+statusTone(order.items.find(i=>!i.paid)?.status||"pending")}>{order.items.find(i=>!i.paid)?.status||"pending"}</span><b>{money(orderTotal(order))}</b></button>)}{displayOrders.length===0&&<div className="empty-state"><ShoppingBag size={22}/><b>No active orders</b><span>Start a table order or create a takeaway ticket.</span></div>}</div>
         </div>
       </section>}
