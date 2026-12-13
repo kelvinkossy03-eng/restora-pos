@@ -25,7 +25,7 @@ async function requireAuth(request: Request, roles?: string[]) {
 }
 
 async function snapshot(auth: Auth) {
-  const [restaurant, users, tables, categories, products, orders, sales, shifts, stockMovements] = await Promise.all([
+  const [restaurant, users, tables, categories, products, orders, sales, shifts, shiftTotals, stockMovements] = await Promise.all([
     query("SELECT id,name,phone,address,currency,business_type,has_tables,low_stock_threshold,tax_rate,service_rate,receipt_footer FROM restora_restaurants WHERE id=$1", [auth.restaurantId]),
     query("SELECT id,name,username,role,active,created_at FROM restora_users WHERE restaurant_id=$1 ORDER BY created_at", [auth.restaurantId]),
     query("SELECT id,label,section,seats,sort_order,active FROM restora_tables WHERE restaurant_id=$1 AND active=true ORDER BY sort_order,label", [auth.restaurantId]),
@@ -34,6 +34,7 @@ async function snapshot(auth: Auth) {
     query("SELECT o.id,o.table_id,o.order_type,o.customer_name,o.note,o.status,o.created_at,o.updated_at,t.label AS table_label, COALESCE(json_agg(json_build_object('id',i.id,'productId',i.product_id,'name',i.name,'price',i.price,'qty',i.qty,'note',i.note,'status',i.status,'plate',i.plate,'paid',i.paid) ORDER BY i.created_at) FILTER (WHERE i.id IS NOT NULL),'[]') AS items FROM restora_orders o LEFT JOIN restora_tables t ON t.id=o.table_id LEFT JOIN restora_order_items i ON i.order_id=o.id WHERE o.restaurant_id=$1 AND o.closed_at IS NULL GROUP BY o.id,t.label ORDER BY o.created_at DESC", [auth.restaurantId]),
     query("SELECT COALESCE(sum(amount),0) AS total, count(*)::int AS count, COALESCE(sum((breakdown->>'Cash')::numeric),0) AS cash, COALESCE(sum((breakdown->>'Transfer')::numeric),0) AS transfer, COALESCE(sum((breakdown->>'POS')::numeric),0) AS pos FROM restora_payments WHERE restaurant_id=$1 AND (created_at AT TIME ZONE 'Africa/Lagos')::date=(now() AT TIME ZONE 'Africa/Lagos')::date", [auth.restaurantId]),
     query("SELECT id,opened_at,closed_at,expected_cash,counted_cash,expected_transfer,counted_transfer,expected_pos,counted_pos FROM restora_shifts WHERE restaurant_id=$1 ORDER BY opened_at DESC LIMIT 10", [auth.restaurantId]),
+    query("SELECT s.id,s.opened_at,COALESCE(sum((p.breakdown->>'Cash')::numeric),0) AS cash,COALESCE(sum((p.breakdown->>'Transfer')::numeric),0) AS transfer,COALESCE(sum((p.breakdown->>'POS')::numeric),0) AS pos FROM restora_shifts s LEFT JOIN restora_payments p ON p.restaurant_id=s.restaurant_id AND p.created_at>=s.opened_at WHERE s.restaurant_id=$1 AND s.closed_at IS NULL GROUP BY s.id,s.opened_at ORDER BY s.opened_at DESC LIMIT 1",[auth.restaurantId]),
     query("SELECT m.id,m.movement_type,m.quantity,m.reason,m.reference,m.created_at,p.name AS product_name,u.name AS staff_name FROM restora_stock_movements m LEFT JOIN restora_products p ON p.id=m.product_id LEFT JOIN restora_users u ON u.id=m.user_id WHERE m.restaurant_id=$1 ORDER BY m.created_at DESC LIMIT 30",[auth.restaurantId])
   ]);
   return {
@@ -46,6 +47,7 @@ async function snapshot(auth: Auth) {
     orders: orders.rows,
     sales: sales.rows[0],
     shifts: shifts.rows,
+    shiftTotals: shiftTotals.rows[0]||null,
     stockMovements: stockMovements.rows
   };
 }
