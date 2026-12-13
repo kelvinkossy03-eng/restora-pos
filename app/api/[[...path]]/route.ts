@@ -293,12 +293,14 @@ async function postHandler(request: NextRequest, path: string[]) {
   }
   if (endpoint === "shifts/close") {
     if (!allowed(auth,["owner","admin","manager","cashier"])) return fail("Not allowed.",403);
+    const counted={cash:Number(data.cash),transfer:Number(data.transfer),pos:Number(data.pos)};
+    if(Object.values(counted).some(value=>!Number.isFinite(value)||value<0))return fail("Enter valid non-negative counted amounts for cash, transfer and POS.",400);
     const result=await transaction(async(client)=>{
       const active=await client.query("SELECT id,opened_at FROM restora_shifts WHERE restaurant_id=$1 AND closed_at IS NULL ORDER BY opened_at DESC LIMIT 1 FOR UPDATE",[auth.restaurantId]);
       if(!active.rowCount)throw Object.assign(new Error("There is no open shift to close. Open a shift first."),{status:409});
       const totals=await client.query("SELECT COALESCE(sum((breakdown->>'Cash')::numeric),0) AS cash,COALESCE(sum((breakdown->>'Transfer')::numeric),0) AS transfer,COALESCE(sum((breakdown->>'POS')::numeric),0) AS pos FROM restora_payments WHERE restaurant_id=$1 AND created_at >= $2",[auth.restaurantId,active.rows[0].opened_at]);
       const t=totals.rows[0];
-      const closed=await client.query("UPDATE restora_shifts SET closed_by=$2,closed_at=now(),expected_cash=$3,counted_cash=$4,expected_transfer=$5,counted_transfer=$6,expected_pos=$7,counted_pos=$8,note=$9 WHERE id=$1 RETURNING *",[active.rows[0].id,auth.id,t.cash,Number(data.cash)||0,t.transfer,Number(data.transfer)||0,t.pos,Number(data.pos)||0,String(data.note||"")]);
+      const closed=await client.query("UPDATE restora_shifts SET closed_by=$2,closed_at=now(),expected_cash=$3,counted_cash=$4,expected_transfer=$5,counted_transfer=$6,expected_pos=$7,counted_pos=$8,note=$9 WHERE id=$1 RETURNING *",[active.rows[0].id,auth.id,t.cash,counted.cash,t.transfer,counted.transfer,t.pos,counted.pos,String(data.note||"")]);
       return {shift:closed.rows[0],expected:t};
     });
     await audit(auth,"shift_closed","shift",result.shift.id,{expected:result.expected,counted:data});
