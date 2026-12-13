@@ -44,6 +44,7 @@ export default function Home(){
   const [data,setData]=useState<AnyRow|null>(null);
   const [tab,setTab]=useState<Tab>("pos");
   const [loading,setLoading]=useState(true);
+  const [connectionStatus,setConnectionStatus]=useState<"connected"|"offline">("connected");
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
   const [busy,setBusy]=useState(false);
@@ -83,12 +84,13 @@ export default function Home(){
   const loadBootstrap=useCallback(async()=>{
     try{
       const [boot,me]=await Promise.all([api("bootstrap"),api("me")]);
-      setConfigured(true);setNeedsSetup(!!boot.needsSetup);setSession(me.user||null);
+      setConfigured(true);setNeedsSetup(!!boot.needsSetup);setSession(me.user||null);setConnectionStatus("connected");
       if(me.user) setData(await api("snapshot"));
       else setData(null);
       setError("");
     }catch(e){
       setConfigured(false);
+      setConnectionStatus("offline");
       setData(null);
       setError(e instanceof Error?e.message:"Unable to connect.");
     }finally{setLoading(false)}
@@ -96,8 +98,8 @@ export default function Home(){
 
   const refresh=useCallback(async()=>{
     if(!session)return;
-    try{const fresh=await api("snapshot");setData(fresh);if(fresh.user)setSession(fresh.user);setError("")}
-    catch(e){const message=e instanceof Error?e.message:"Unable to refresh.";setError(message);if(message.toLowerCase().includes("access has been disabled")||message.toLowerCase().includes("sign in to continue")){setSession(null);setData(null);setTab("pos");}}
+    try{const fresh=await api("snapshot");setData(fresh);if(fresh.user)setSession(fresh.user);setConnectionStatus("connected");setError("")}
+    catch(e){const message=e instanceof Error?e.message:"Unable to refresh.";setError(message);if(message.toLowerCase().includes("access has been disabled")||message.toLowerCase().includes("sign in to continue")){setConnectionStatus("connected");setSession(null);setData(null);setTab("pos");}else setConnectionStatus("offline");}
   },[session]);
 
   useEffect(()=>{loadBootstrap();if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js").catch(()=>{});},[loadBootstrap]);
@@ -163,14 +165,14 @@ export default function Home(){
     setBusy(true);setError("");
     try{
       const r=await api("auth/login",{method:"POST",body:JSON.stringify(login)});
-      setSession(r.user);setData(await api("snapshot"));notify("Welcome back, "+r.user.name);
+      setSession(r.user);setData(await api("snapshot"));setConnectionStatus("connected");notify("Welcome back, "+r.user.name);
     }
     catch(e){setError(e instanceof Error?e.message:"Sign-in failed.");}
     finally{setBusy(false)}
   };
   const createRestaurant=async()=>{
     setBusy(true);setError("");
-    try{const r=await api("setup",{method:"POST",body:JSON.stringify(setup)});setSession(r.user);setNeedsSetup(false);setData(await api("snapshot"));notify("Business workspace created.");}
+    try{const r=await api("setup",{method:"POST",body:JSON.stringify(setup)});setSession(r.user);setNeedsSetup(false);setData(await api("snapshot"));setConnectionStatus("connected");notify("Business workspace created.");}
     catch(e){setError(e instanceof Error?e.message:"Setup failed.");}
     finally{setBusy(false)}
   };
@@ -424,7 +426,7 @@ export default function Home(){
     <div className="nav-label">YOUR WORKSPACE</div>
     <div className="nav-links">{nav.map((item,index)=>{const Icon=item.icon;return <button key={item.id} className={"side-link "+(tab===item.id?"active":"")} onClick={()=>setTab(item.id)}><span className="side-link-index">{String(index+1).padStart(2,"0")}</span><Icon size={18}/><span>{item.label}</span>{item.id==="kitchen"&&readyCount>0&&<em>{readyCount}</em>}</button>})}</div>
     <div className="nav-bottom">
-      <div className="connection"><i></i><span>All systems operational</span></div>
+      <div className={"connection "+(connectionStatus==="connected"?"":"offline")}><i></i><span>{connectionStatus==="connected"?"Connected to workspace":"Connection interrupted"}</span></div>
       <div className="user-chip"><div className="avatar">{String(session.name||"U").slice(0,1).toUpperCase()}</div><div><b>{session.name}</b><small>{roleLabel} · {restaurant.name||businessTypeLabel}</small></div><button title="Sign out" onClick={logout}><LogOut size={17}/></button></div>
       <div className="sidebar-signature">RESTORA / SERVICE IN RHYTHM</div>
     </div>
@@ -436,7 +438,7 @@ export default function Home(){
       <header className="topbar">
         <div className="mobile-brand"><BrandMark/><span className="mobile-brand-word">restora <b>POS</b></span><small>{restaurant.name||businessTypeLabel}</small></div>
         <div className="breadcrumb"><span>{restaurant.name||businessTypeLabel}</span><span className="breadcrumb-slash">/</span><b>{nav.find(n=>n.id===tab)?.label||"Orders"}</b></div>
-        <div className="top-actions"><span className="live-pill"><i></i> CONNECTED</span><button className="icon-btn" onClick={refresh} title="Refresh workspace"><RefreshCw size={17}/></button><button className="profile-btn" onClick={logout}><div className="avatar">{String(session.name||"U").slice(0,1).toUpperCase()}</div><span>{session.name}</span><ChevronDown size={14}/></button></div>
+        <div className="top-actions"><span className={"live-pill "+(connectionStatus==="connected"?"":"offline")}><i></i> {connectionStatus==="connected"?"CONNECTED":"RECONNECTING"}</span><button className="icon-btn" onClick={refresh} title="Refresh workspace"><RefreshCw size={17}/></button><button className="profile-btn" onClick={logout}><div className="avatar">{String(session.name||"U").slice(0,1).toUpperCase()}</div><span>{session.name}</span><ChevronDown size={14}/></button></div>
       </header>
 
       {error&&<div className="alert-bar"><span>{error}</span><button onClick={()=>setError("")}><X size={16}/></button></div>}
