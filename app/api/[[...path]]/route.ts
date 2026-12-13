@@ -206,11 +206,22 @@ async function postHandler(request: NextRequest, path: string[]) {
       const subtotal = found.rows.reduce((sum: number,item: any)=>sum+Number(item.price)*Number(item.qty),0);
       const discount = Math.max(0,Math.min(subtotal,Number(data.discount)||0));
       const tip = Math.max(0,Number(data.tip)||0);
-      const due = Math.round((subtotal-discount+tip)*100)/100;
-      if (Math.abs(tendered-due) > 0.01) throw new Error("Payment must equal the selected items' total after discount and tip. Amount due: "+due);
-      const payment = await client.query("INSERT INTO restora_payments (restaurant_id,order_id,amount,method,breakdown,discount,tip,reference,created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id", [auth.restaurantId,data.orderId,due,Object.entries(breakdown).filter((entry)=>entry[1]>0).map((entry)=>entry[0]).join("+"),JSON.stringify(breakdown),discount,tip,String(data.reference||""),auth.id]);
-      for (const item of found.rows) {
-        await client.query("INSERT INTO restora_payment_allocations (payment_id,order_item_id,amount) VALUES ($1,$2,$3)", [payment.rows[0].id,item.id,Number(item.price)*Number(item.qty)]);
+      const rates=await client.query("SELECT tax_rate,service_rate FROM restora_restaurants WHERE id=$1",[auth.restaurantId]);
+      const taxRate=Math.max(0,Number(rates.rows[0]?.tax_rate)||0);
+      const serviceRate=Math.max(0,Number(rates.rows[0]?.service_rate)||0);
+      const taxableBase=Math.max(0,subtotal-discount);
+      const tax=Math.round(taxableBase*taxRate)/100;
+      const service=Math.round(taxableBase*serviceRate)/100;
+      const due = Math.round((taxableBase+tax+service+tip)*100)/100;
+      if (Math.abs(tendered-due) > 0.01) throw new Error("Payment must equal the selected items' total after discount, tax, service charge and tip. Amount due: "+due);
+      const payment = await client.query("INSERT INTO restora_payments (restaurant_id,order_id,amount,method,breakdown,discount,tip,tax_amount,service_amount,reference,created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id", [auth.restaurantId,data.orderId,due,Object.entries(breakdown).filter((entry)=>entry[1]>0).map((entry)=>entry[0]).join("+"),JSON.stringify(breakdown),discount,tip,tax,service,String(data.reference||""),auth.id]);
+      let allocated=0;
+      for (let index=0;index<found.rows.length;index++) {
+        const item=found.rows[index];
+        const gross=Number(item.price)*Number(item.qty);
+        const allocation=index===found.rows.length-1?Math.round((due-allocated)*100)/100:(subtotal>0?Math.round((due*gross/subtotal)*100)/100:0);
+        allocated+=allocation;
+        await client.query("INSERT INTO restora_payment_allocations (payment_id,order_item_id,amount) VALUES ($1,$2,$3)", [payment.rows[0].id,item.id,allocation]);
         await client.query("UPDATE restora_order_items SET paid=true WHERE id=$1",[item.id]);
         if (item.product_id) {
           const stock=await client.query("UPDATE restora_products SET stock_qty=GREATEST(0,stock_qty-$1) WHERE id=$2 AND restaurant_id=$3 AND track_stock=true RETURNING id",[Number(item.qty),item.product_id,auth.restaurantId]);
@@ -218,7 +229,7 @@ async function postHandler(request: NextRequest, path: string[]) {
         }
       }
       await client.query("UPDATE restora_orders SET closed_at=CASE WHEN NOT EXISTS (SELECT 1 FROM restora_order_items WHERE order_id=$1 AND paid=false) THEN now() ELSE closed_at END,updated_at=now() WHERE id=$1",[data.orderId]);
-      return { id:payment.rows[0].id,subtotal,discount,tip,due,breakdown };
+      return { id:payment.rows[0].id,subtotal,discount,tip,tax,service,due,breakdown };
     });
     await audit(auth,"payment_collected","payment",result.id,{orderId:data.orderId,amount:result.due,breakdown});
     return json({ok:true,payment:result},201);
@@ -278,7 +289,7 @@ async function postHandler(request: NextRequest, path: string[]) {
   if (endpoint === "settings") {
     if (!allowed(auth,["owner","admin","manager"])) return fail("Not allowed.",403);
     const businessType = ["restaurant","pharmacy","retail","supermarket","other"].includes(String(data.businessType)) ? String(data.businessType) : "restaurant";
-    const r=await query("UPDATE restora_restaurants SET name=$2,phone=$3,address=$4,receipt_footer=$5,tax_rate=$6,service_rate=$7,currency=$8,business_type=$9,has_tables=$10,low_stock_threshold=$11 WHERE id=$1 RETURNING id,name,phone,address,currency,business_type,has_tables,low_stock_threshold,tax_rate,service_rate,receipt_footer",[auth.restaurantId,String(data.name||"My Business"),String(data.phone||""),String(data.address||""),String(data.receiptFooter||"Thank you. Please come again."),Math.max(0,Number(data.taxRate)||0),Math.max(0,Number(data.serviceRate)||0),String(data.currency||"NGN"),businessType,businessType==="restaurant"&&data.hasTables===true,Math.max(0,Number(data.lowStockThreshold)||5)]);
+    const r=await query("UPDATE restora_restaurants SET name=$2,phone=$3,address=$4,receipt_footer=$5,tax_rate=$6,service_rate=$7,currency=$8,business_type=$9,has_tables=$10,low_stock_threshold=$11 WHERE id=$1 RETURNING id,name,phone,address,currency,business_type,has_tables,low_stock_threshold,tax_rate,service_rate,receipt_footer",[auth.restaurantId,String(data.name||"My Business"),String(data.phone||""),String(data.address||""),String(data.receiptFooter||"Thank you. Please come again."),Math.min(100,Math.max(0,Number(data.taxRate)||0)),Math.min(100,Math.max(0,Number(data.serviceRate)||0)),String(data.currency||"NGN"),businessType,businessType==="restaurant"&&data.hasTables===true,Math.max(0,Number(data.lowStockThreshold)||5)]);
     return json({ok:true,restaurant:r.rows[0]});
   }
   return fail("Endpoint not found.",404);
