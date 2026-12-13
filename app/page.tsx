@@ -141,6 +141,14 @@ export default function Home(){
   const kitchenOrders=displayOrders.filter(o=>o.items.some(i=>!i.paid&&["pending","cooking"].includes(i.status)));
   const readyCount=displayOrders.reduce((n,o)=>n+o.items.filter(i=>!i.paid&&i.status==="ready").length,0);
   const todaySales=Number(data?.sales?.total||0);
+  const lowStockProducts=products.filter(p=>p.available&&p.track_stock&&Number(p.stock_qty)<=Number(restaurant.low_stock_threshold??5));
+  const expiryWatchProducts=products.filter(p=>{
+    if(!p.available||!p.expires_on)return false;
+    const expiryDate=new Date(String(p.expires_on).slice(0,10)+"T00:00:00");
+    const daysUntil=Math.ceil((expiryDate.getTime()-new Date().setHours(0,0,0,0))/86400000);
+    return Number.isFinite(daysUntil)&&daysUntil<=30;
+  });
+  const readyOrders=displayOrders.filter(o=>o.items.some(i=>!i.paid&&i.status==="ready"));
   const selectedProducts=products.filter(p=>p.available&&(!category||category==="all"||p.category_id===category)&&p.name.toLowerCase().includes(queryText.toLowerCase()));
   const canManage=["owner","admin","manager"].includes(role);
   const nav: Array<{id:Tab;label:string;icon:any;roles:string[]}>=[
@@ -469,6 +477,16 @@ export default function Home(){
           <article className="ops-stat"><div className="ops-stat-label"><span>03</span><small>COLLECTED TODAY</small></div><b className="ops-stat-money">{formatMoney(todaySales)}</b><p>Recorded payments</p></article>
           <article className="ops-stat ops-stat-status"><div className="ops-stat-label"><span>04</span><small>IN THE KITCHEN</small></div><b>{String(kitchenOrders.length).padStart(2,"0")}</b><p><span className="ready-indicator"/> {readyCount} ready to serve</p></article>
         </div>
+
+        <section className="restora-signals">
+          <div className="restora-signals-head"><div><span className="section-index">RESTORA SIGNALS / LIVE</span><h2>What needs you next?</h2></div><span className="signals-auto"><i/> UPDATING WITH YOUR WORKSPACE</span></div>
+          <div className="restora-signals-grid">
+            {isRestaurant&&readyOrders.length>0&&<button className="restora-signal service" onClick={()=>setTab("kitchen")}><span className="signal-number">01 / SERVICE</span><span className="signal-icon"><ChefHat size={18}/></span><b>{readyOrders.length} {readyOrders.length===1?"ticket is":"tickets are"} ready</b><small>{readyCount} items waiting to be served. Open the kitchen queue.</small><span className="signal-action">Go to kitchen <ArrowRight size={14}/></span></button>}
+            {lowStockProducts.length>0&&<button className="restora-signal stock" onClick={()=>setTab("manage")}><span className="signal-number">02 / STOCK</span><span className="signal-icon"><AlertTriangle size={18}/></span><b>{lowStockProducts.length} {lowStockProducts.length===1?"product needs":"products need"} restocking</b><small>{lowStockProducts.slice(0,2).map(p=>p.name).join(" · ")}{lowStockProducts.length>2?" and more":""} are at or below your alert level.</small><span className="signal-action">Review inventory <ArrowRight size={14}/></span></button>}
+            {expiryWatchProducts.length>0&&<button className="restora-signal expiry" onClick={()=>setTab("manage")}><span className="signal-number">03 / EXPIRY WATCH</span><span className="signal-icon"><Clock3 size={18}/></span><b>{expiryWatchProducts.length} {expiryWatchProducts.length===1?"item needs":"items need"} an expiry check</b><small>Expired or reaching their expiry date within 30 days.</small><span className="signal-action">Review catalogue <ArrowRight size={14}/></span></button>}
+            {(!((isRestaurant&&readyOrders.length>0)||lowStockProducts.length>0||expiryWatchProducts.length>0))&&<div className="restora-signal-clear"><span className="signal-clear-mark"><Check size={18}/></span><div><b>You’re in a good rhythm.</b><small>No urgent service, stock or expiry signals at the moment.</small></div><span>ALL CLEAR</span></div>}
+          </div>
+        </section>
 
         {!hasTableService&&<div className="retail-start-panel"><div><span className="dashboard-kicker">{businessTypeLabel.toUpperCase()} / SALES DESK</span><h2>Keep the line moving.</h2><p>Open a sale, search your catalogue and collect payment without a table layout.</p></div><Button onClick={()=>startOrder(null,"takeaway")}><Plus size={17}/> Start selling</Button></div>}
 
