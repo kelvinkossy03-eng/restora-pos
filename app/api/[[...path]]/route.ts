@@ -181,6 +181,14 @@ async function postHandler(request: NextRequest, path: string[]) {
       if(!table.rowCount)return fail("That table is not active in this business workspace.",400);
     }
     const result = await transaction(async (client) => {
+      if (tableId) {
+        // Serialize new orders for this table so two staff members cannot open
+        // separate active bills for the same table at the same time.
+        const lockedTable = await client.query("SELECT id FROM restora_tables WHERE id=$1 AND restaurant_id=$2 AND active=true FOR UPDATE", [tableId,auth.restaurantId]);
+        if (!lockedTable.rowCount) throw Object.assign(new Error("That table is no longer available. Refresh and choose an active table."),{status:409});
+        const existingOrder = await client.query("SELECT id FROM restora_orders WHERE restaurant_id=$1 AND table_id=$2 AND closed_at IS NULL LIMIT 1 FOR UPDATE", [auth.restaurantId,tableId]);
+        if (existingOrder.rowCount) throw Object.assign(new Error("This table already has an open order. Open the existing order instead of creating another."),{status:409});
+      }
       const order = await client.query("INSERT INTO restora_orders (restaurant_id,table_id,order_type,customer_name,note,created_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *", [auth.restaurantId,tableId,orderType,String(data.customerName || ""),String(data.note || ""),auth.id]);
       for (const item of items) {
         const product = await client.query("SELECT p.id,p.name,p.price,p.available,p.track_stock,p.stock_qty,p.expires_on,(p.expires_on IS NOT NULL AND p.expires_on < (now() AT TIME ZONE 'Africa/Lagos')::date) AS expired,COALESCE((SELECT sum(i.qty) FROM restora_order_items i JOIN restora_orders o ON o.id=i.order_id WHERE i.product_id=p.id AND o.restaurant_id=$2 AND o.closed_at IS NULL AND i.paid=false),0) AS reserved_qty FROM restora_products p WHERE p.id=$1 AND p.restaurant_id=$2 FOR UPDATE OF p", [item.productId,auth.restaurantId]);
