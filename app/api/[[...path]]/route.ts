@@ -212,6 +212,8 @@ async function postHandler(request: NextRequest, path: string[]) {
     const name=String(data.name||"").trim(),username=String(data.username||"").trim().toLowerCase(),role=String(data.role||"");
     if (!name || !username || !["admin","manager","waiter","kitchen","cashier"].includes(role)) return fail("Enter a name, username and valid staff role.");
     if (["manager","admin"].includes(role) && auth.role!=="owner") return fail("Only the Director can create an Admin or Manager.",403);
+    const duplicate=await query("SELECT id FROM restora_users WHERE lower(username)=lower($1) LIMIT 1",[username]);
+    if(duplicate.rowCount)return fail("That username is already in use. Choose another.",409);
     const pin=String(data.pin||"");
     if (!/^\d{4,6}$/.test(pin)) return fail("Set a 4 to 6 digit staff PIN.");
     const r=await query("INSERT INTO restora_users (restaurant_id,name,username,role,pin_hash) VALUES ($1,$2,$3,$4,$5) RETURNING id,name,username,role,active",[auth.restaurantId,name,username,role,await hashSecret(pin)]);
@@ -249,7 +251,7 @@ async function patchHandler(request: NextRequest, path: string[]) {
   }
   if (path[0]==="staff" && path[1]) {
     if (!allowed(auth,["owner","admin","manager"])) return fail("Not allowed.",403);
-    const current=await query("SELECT id,role FROM restora_users WHERE id=$1 AND restaurant_id=$2",[path[1],auth.restaurantId]);
+    const current=await query("SELECT id,role,username FROM restora_users WHERE id=$1 AND restaurant_id=$2",[path[1],auth.restaurantId]);
     if (!current.rowCount) return fail("Staff member not found.",404);
     const existing=current.rows[0];
     if (existing.role==="owner") return fail("The Director account cannot be changed here.",403);
@@ -257,10 +259,18 @@ async function patchHandler(request: NextRequest, path: string[]) {
     if (!["admin","manager","waiter","kitchen","cashier"].includes(nextRole)) return fail("Choose a valid staff role.");
     if ((["manager","admin"].includes(nextRole)||["manager","admin"].includes(existing.role)) && auth.role!=="owner") return fail("Only the Director can manage Admin and Manager accounts.",403);
     const active=typeof data.active==="boolean"?data.active:null;
+    const name=data.name===undefined?null:String(data.name).trim();
+    const username=data.username===undefined?null:String(data.username).trim().toLowerCase();
+    if(name!==null&&!name)return fail("Staff name cannot be empty.");
+    if(username!==null){
+      if(!username)return fail("Username cannot be empty.");
+      const duplicate=await query("SELECT id FROM restora_users WHERE lower(username)=lower($1) AND id<>$2 LIMIT 1",[username,path[1]]);
+      if(duplicate.rowCount)return fail("That username is already in use.",409);
+    }
     const pin= data.pin===undefined ? null : String(data.pin);
     if (pin!==null && !/^\d{4,6}$/.test(pin)) return fail("PIN must contain 4 to 6 digits.");
     const pinHash=pin===null?null:await hashSecret(pin);
-    const r=await query("UPDATE restora_users SET role=$3,active=COALESCE($4,active),pin_hash=COALESCE($5,pin_hash) WHERE id=$1 AND restaurant_id=$2 RETURNING id,name,username,role,active",[path[1],auth.restaurantId,nextRole,active,pinHash]);
+    const r=await query("UPDATE restora_users SET name=COALESCE($3,name),username=COALESCE($4,username),role=$5,active=COALESCE($6,active),pin_hash=COALESCE($7,pin_hash) WHERE id=$1 AND restaurant_id=$2 RETURNING id,name,username,role,active",[path[1],auth.restaurantId,name,username,nextRole,active,pinHash]);
     await audit(auth,"staff_permissions_updated","user",path[1],{role:nextRole,active});
     return json({ok:true,user:r.rows[0]});
   }
