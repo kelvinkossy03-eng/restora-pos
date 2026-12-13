@@ -389,6 +389,8 @@ async function patchHandler(request: NextRequest, path: string[]) {
     if (!current.rowCount) return fail("Product not found.",404);
     const name=data.name===undefined?null:String(data.name).trim();
     if (name!==null&&!name) return fail("Product name cannot be empty.");
+    const sku=data.sku===undefined?null:String(data.sku).trim();
+    if(sku){const duplicate=await query("SELECT id FROM restora_products WHERE restaurant_id=$1 AND lower(sku)=lower($2) AND id<>$3 LIMIT 1",[auth.restaurantId,sku,path[1]]);if(duplicate.rowCount)return fail("That SKU or barcode is already in use.",409);}
     const price=data.price===undefined?null:Number(data.price);
     if (price!==null&&(!Number.isFinite(price)||price<0)) return fail("Enter a valid non-negative price.");
     const categoryId=data.categoryId===undefined?undefined:(data.categoryId?String(data.categoryId):null);
@@ -404,7 +406,7 @@ async function patchHandler(request: NextRequest, path: string[]) {
     if(costPrice!==null&&(!Number.isFinite(costPrice)||costPrice<0))return fail("Cost price must be zero or greater.");
     const expiresOn=data.expiresOn===undefined?null:(data.expiresOn?String(data.expiresOn):null);
     const batchNumber=data.batchNumber===undefined?null:String(data.batchNumber);
-    const r=await query("UPDATE restora_products SET name=COALESCE($3,name),category_id=CASE WHEN $4 THEN $5::uuid ELSE category_id END,sku=COALESCE($6,sku),price=COALESCE($7,price),station=COALESCE($8,station),track_stock=COALESCE($9,track_stock),stock_qty=COALESCE($10,stock_qty),available=COALESCE($11,available),cost_price=COALESCE($12,cost_price),batch_number=COALESCE($13,batch_number),expires_on=CASE WHEN $14 THEN $15::date ELSE expires_on END WHERE id=$1 AND restaurant_id=$2 RETURNING *",[path[1],auth.restaurantId,name,categoryId!==undefined,categoryId??null,data.sku===undefined?null:String(data.sku),price,data.station===undefined?null:String(data.station),trackStock,stockQty,available,costPrice,batchNumber,data.expiresOn!==undefined,expiresOn]);
+    const r=await query("UPDATE restora_products SET name=COALESCE($3,name),category_id=CASE WHEN $4 THEN $5::uuid ELSE category_id END,sku=COALESCE($6,sku),price=COALESCE($7,price),station=COALESCE($8,station),track_stock=COALESCE($9,track_stock),stock_qty=COALESCE($10,stock_qty),available=COALESCE($11,available),cost_price=COALESCE($12,cost_price),batch_number=COALESCE($13,batch_number),expires_on=CASE WHEN $14 THEN $15::date ELSE expires_on END WHERE id=$1 AND restaurant_id=$2 RETURNING *",[path[1],auth.restaurantId,name,categoryId!==undefined,categoryId??null,sku,price,data.station===undefined?null:String(data.station),trackStock,stockQty,available,costPrice,batchNumber,data.expiresOn!==undefined,expiresOn]);
     if(stockQty!==null&&Number(stockQty)!==Number(current.rows[0].stock_qty)){
       const difference=Number(stockQty)-Number(current.rows[0].stock_qty);
       await query("INSERT INTO restora_stock_movements (restaurant_id,product_id,user_id,movement_type,quantity,reason) VALUES ($1,$2,$3,'adjustment',$4,'Manual stock adjustment')",[auth.restaurantId,path[1],auth.id,difference]);
