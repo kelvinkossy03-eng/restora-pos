@@ -165,14 +165,14 @@ export default function Home(){
     setBusy(true);setError("");
     try{
       const r=await api("auth/login",{method:"POST",body:JSON.stringify(login)});
-      setSession(r.user);setData(await api("snapshot"));setConnectionStatus("connected");notify("Welcome back, "+r.user.name);
+      const fresh=await api("snapshot");setSession(fresh.user||r.user);setData(fresh);setConnectionStatus("connected");notify("Welcome back, "+r.user.name);
     }
     catch(e){setError(e instanceof Error?e.message:"Sign-in failed.");}
     finally{setBusy(false)}
   };
   const createRestaurant=async()=>{
     setBusy(true);setError("");
-    try{const r=await api("setup",{method:"POST",body:JSON.stringify(setup)});setSession(r.user);setNeedsSetup(false);setData(await api("snapshot"));setConnectionStatus("connected");notify("Business workspace created.");}
+    try{const r=await api("setup",{method:"POST",body:JSON.stringify(setup)});const fresh=await api("snapshot");setSession(fresh.user||r.user);setNeedsSetup(false);setData(fresh);setConnectionStatus("connected");notify("Business workspace created.");}
     catch(e){setError(e instanceof Error?e.message:"Setup failed.");}
     finally{setBusy(false)}
   };
