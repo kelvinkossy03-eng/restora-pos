@@ -96,14 +96,15 @@ async function postHandler(request: NextRequest, path: string[]) {
     const username = String(data.username || "").trim().toLowerCase();
     const password = String(data.password || "");
     const email = String(data.email || "").trim().toLowerCase();
-    if (!restaurantName || !ownerName || !username || !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length < 8) return fail("Enter the restaurant name, your name, a valid email, a username and a password of at least 8 characters.");
+    if (!restaurantName || !ownerName || !username || !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length < 8) return fail("Enter your business name, your name, a valid email, a username and a password of at least 8 characters.");
     const allowedTypes = ["restaurant","pharmacy","retail","supermarket","other"];
     const businessType = allowedTypes.includes(String(data.businessType)) ? String(data.businessType) : "other";
     const hasTables = businessType === "restaurant" && data.hasTables === true;
+    const currency=["NGN","USD","GBP","EUR"].includes(String(data.currency))?String(data.currency):"NGN";
     const duplicate = await query("SELECT id FROM restora_users WHERE lower(username)=lower($1) OR lower(email)=lower($2) LIMIT 1", [username,email]);
     if (duplicate.rowCount) return fail("That username or email is already registered. Choose another.", 409);
     const result = await transaction(async (client) => {
-      const r = await client.query("INSERT INTO restora_restaurants (name,phone,address,currency,business_type,has_tables) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id", [restaurantName, String(data.phone || ""), String(data.address || ""), String(data.currency || "NGN"), businessType, hasTables]);
+      const r = await client.query("INSERT INTO restora_restaurants (name,phone,address,currency,business_type,has_tables) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id", [restaurantName, String(data.phone || ""), String(data.address || ""), currency, businessType, hasTables]);
       const rid = r.rows[0].id;
       const u = await client.query("INSERT INTO restora_users (restaurant_id,name,email,username,role,password_hash) VALUES ($1,$2,$3,$4,'owner',$5) RETURNING id,restaurant_id,name,role", [rid, ownerName, email, username, await hashSecret(password)]);
       const starterCategories: Record<string,string[]> = {
@@ -338,8 +339,9 @@ async function postHandler(request: NextRequest, path: string[]) {
   if (endpoint === "settings") {
     if (!allowed(auth,["owner","admin","manager"])) return fail("Not allowed.",403);
     const businessType = ["restaurant","pharmacy","retail","supermarket","other"].includes(String(data.businessType)) ? String(data.businessType) : "restaurant";
+    const currency=["NGN","USD","GBP","EUR"].includes(String(data.currency))?String(data.currency):"NGN";
     if(businessType!=="restaurant"){const kitchenStaff=await query("SELECT id FROM restora_users WHERE restaurant_id=$1 AND role='kitchen' AND active=true LIMIT 1",[auth.restaurantId]);if(kitchenStaff.rowCount)return fail("Reassign or disable active kitchen staff before changing this business type.",409);}
-    const r=await query("UPDATE restora_restaurants SET name=$2,phone=$3,address=$4,receipt_footer=$5,tax_rate=$6,service_rate=$7,currency=$8,business_type=$9,has_tables=$10,low_stock_threshold=$11 WHERE id=$1 RETURNING id,name,phone,address,currency,business_type,has_tables,low_stock_threshold,tax_rate,service_rate,receipt_footer",[auth.restaurantId,String(data.name||"My Business"),String(data.phone||""),String(data.address||""),String(data.receiptFooter||"Thank you. Please come again."),Math.min(100,Math.max(0,Number(data.taxRate)||0)),Math.min(100,Math.max(0,Number(data.serviceRate)||0)),String(data.currency||"NGN"),businessType,businessType==="restaurant"&&data.hasTables===true,data.lowStockThreshold===undefined?5:Math.max(0,Number(data.lowStockThreshold)||0)]);
+    const r=await query("UPDATE restora_restaurants SET name=$2,phone=$3,address=$4,receipt_footer=$5,tax_rate=$6,service_rate=$7,currency=$8,business_type=$9,has_tables=$10,low_stock_threshold=$11 WHERE id=$1 RETURNING id,name,phone,address,currency,business_type,has_tables,low_stock_threshold,tax_rate,service_rate,receipt_footer",[auth.restaurantId,String(data.name||"My Business"),String(data.phone||""),String(data.address||""),String(data.receiptFooter||"Thank you. Please come again."),Math.min(100,Math.max(0,Number(data.taxRate)||0)),Math.min(100,Math.max(0,Number(data.serviceRate)||0)),currency,businessType,businessType==="restaurant"&&data.hasTables===true,data.lowStockThreshold===undefined?5:Math.max(0,Number(data.lowStockThreshold)||0)]);
     return json({ok:true,restaurant:r.rows[0]});
   }
   return fail("Endpoint not found.",404);
