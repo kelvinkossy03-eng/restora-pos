@@ -1826,3 +1826,7 @@ input,select,textarea{font-size:13px!important;min-height:44px;padding:0 12px}
  .receipt-brand small{display:block;overflow-wrap:anywhere}
  .receipt-line{break-inside:avoid}
 }
+
+/* Dialogs must sit above the floating mobile navigation and receive all touch input. */
+.modal-backdrop{z-index:100!important;isolation:isolate}
+.modal{position:relative;z-index:101;pointer-events:auto}
