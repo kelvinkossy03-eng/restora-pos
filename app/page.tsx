@@ -392,57 +392,33 @@ export default function Home(){
   }
 
   if(!session){
-    const accessAreas:{id:AccessArea;title:string;description:string;hint:string;icon:typeof Utensils;accent:string}[]=[
-      {id:"waiter",title:"Waiter",description:"Orders & table service",hint:"Service floor",icon:Utensils,accent:"coral"},
-      {id:"kitchen",title:"Kitchen",description:"Preparation & live tickets",hint:"Kitchen display",icon:ChefHat,accent:"amber"},
-      {id:"cashier",title:"Cashier",description:"Billing & payments",hint:"Checkout",icon:Calculator,accent:"mint"},
-      {id:"management",title:"Admin",description:"Team, stock & reports",hint:"Management",icon:Settings,accent:"blue"}
-    ];
-    const activeArea=accessAreas.find(area=>area.id===entryRole);
     return <main className="entry-shell">
       <div className="entry-topbar">
         <div className="entry-brand"><BrandMark/><span>RESTORA <b>POS</b></span></div>
-        <div className="entry-cloud"><i/> CLOUD WORKSPACE</div>
+        <div className="entry-cloud"><i/> SECURE WORKSPACE</div>
       </div>
-      <section className="entry-content">
-        {!entryRole?
-          <>
-            <div className="entry-intro">
-              <span className="entry-kicker">ONE WORKSPACE · EVERY SHIFT</span>
-              <h1>Select your area<br/>to begin.</h1>
-              <p>Choose the station you’re signing into. Your workspace and permissions load automatically.</p>
-            </div>
-            <div className="entry-areas">
-              {accessAreas.map(area=>{const Icon=area.icon;return <button type="button" key={area.id} className={"entry-area "+area.accent} onClick={()=>{setEntryRole(area.id);setLogin({...login,method:area.id==="management"?"password":"pin",secret:""});setError("");}}>
-                <span className="entry-area-icon"><Icon size={25}/></span>
-                <span className="entry-area-copy"><b>{area.title}</b><small>{area.description}</small></span>
-                <span className="entry-area-hint">{area.hint}</span>
-                <ArrowRight className="entry-area-arrow" size={20}/>
-              </button>})}
-            </div>
-            <div className="entry-bottom">
-              <div><span className="entry-live-dot"/> Live cloud sync <span className="entry-separator">·</span> Secure staff access</div>
-              <button type="button" className="entry-register" onClick={()=>{setError("");setShowSignup(true)}}>Create a business workspace <ArrowRight size={15}/></button>
-            </div>
-          </>
-          :
-          <div className="entry-login-wrap">
-            <button type="button" className="entry-back" onClick={()=>{setEntryRole(null);setLogin({...login,secret:""});setError("");}}><ArrowLeft size={17}/> All areas</button>
-            <section className="entry-login">
-              <div className={"entry-login-icon "+activeArea?.accent}>{activeArea&&<activeArea.icon size={24}/>}</div>
-              <span className="entry-kicker">SECURE STAFF ACCESS</span>
-              <h1>{activeArea?.title} sign in</h1>
-              <p className="entry-login-copy">{entryRole==="management"?"Use your Director or manager username and password.":"Use the username and private access code assigned by your Director."}</p>
-              <label>Username<input autoComplete="username" value={login.username} onChange={e=>setLogin({...login,username:e.target.value})} placeholder="Enter your username"/></label>
-              {entryRole!=="management"&&<label>Sign in with<div className="choice-row"><button type="button" className={login.method==="pin"?"selected":""} onClick={()=>setLogin({...login,method:"pin",secret:""})}>Staff PIN</button><button type="button" className={login.method==="password"?"selected":""} onClick={()=>setLogin({...login,method:"password",secret:""})}>Password</button></div></label>}
-              <label>{login.method==="pin"?"4–6 digit PIN":"Password"}<input autoComplete={login.method==="pin"?"one-time-code":"current-password"} type="password" inputMode={login.method==="pin"?"numeric":"text"} maxLength={login.method==="pin"?6:undefined} value={login.secret} onChange={e=>setLogin({...login,secret:login.method==="pin"?e.target.value.replace(/\D/g,"").slice(0,6):e.target.value})} placeholder={login.method==="pin"?"Enter your 4–6 digit PIN":"Enter your password"}/></label>
-              {error&&<p className="error-line">{error}</p>}
-              <Button className="entry-submit" onClick={signIn} disabled={busy||!login.username.trim()||!login.secret.trim()||(login.method==="pin"&&login.secret.length<4)}>{busy?"Signing in…":"Enter workspace"} <ArrowRight size={17}/></Button>
-              <p className="entry-footnote">Access is limited to your assigned role. Contact your Director if you need help.</p>
-            </section>
-            <div className="entry-login-bottom"><span>RESTORA POS</span><span>BUILT FOR THE WORK BEHIND THE COUNTER</span></div>
+      <section className="entry-content entry-single-content">
+        <div className="entry-login-wrap">
+          <div className="entry-intro">
+            <span className="entry-kicker">ONE WORKSPACE · EVERY SHIFT</span>
+            <h1>Good to have<br/>you back.</h1>
+            <p>Sign in with the account created for your business. Restora opens the tools and permissions assigned to your role.</p>
           </div>
-        }
+          <section className="entry-login">
+            <div className="entry-login-icon"><BrandMark/></div>
+            <span className="entry-kicker">WORKSPACE SIGN-IN</span>
+            <h1>Sign in to Restora</h1>
+            <p className="entry-login-copy">Use your username and password or staff PIN.</p>
+            <label>Username<input autoComplete="username" value={login.username} onChange={e=>setLogin({...login,username:e.target.value})} placeholder="Enter your username"/></label>
+            <label>Sign in with<div className="choice-row"><button type="button" className={login.method==="password"?"selected":""} onClick={()=>setLogin({...login,method:"password",secret:""})}>Password</button><button type="button" className={login.method==="pin"?"selected":""} onClick={()=>setLogin({...login,method:"pin",secret:""})}>Staff PIN</button></div></label>
+            <label>{login.method==="pin"?"4–6 digit PIN":"Password"}<input autoComplete={login.method==="pin"?"one-time-code":"current-password"} type="password" inputMode={login.method==="pin"?"numeric":"text"} maxLength={login.method==="pin"?6:undefined} value={login.secret} onChange={e=>setLogin({...login,secret:login.method==="pin"?e.target.value.replace(/\D/g,"").slice(0,6):e.target.value})} placeholder={login.method==="pin"?"Enter your 4–6 digit PIN":"Enter your password"}/></label>
+            {error&&<p className="error-line">{error}</p>}
+            <Button className="entry-submit" onClick={signIn} disabled={busy||!login.username.trim()||!login.secret.trim()||(login.method==="pin"&&login.secret.length<4)}>{busy?"Signing in…":"Enter workspace"} <ArrowRight size={17}/></Button>
+            <p className="entry-footnote">Your role determines what you can see and do. Contact your Director if you need access changed.</p>
+            <button type="button" className="entry-register" onClick={()=>{setError("");setShowSignup(true)}}>Create a business workspace <ArrowRight size={15}/></button>
+          </section>
+          <div className="entry-login-bottom"><span>RESTORA POS</span><span>BUILT FOR THE WORK BEHIND THE COUNTER</span></div>
+        </div>
       </section>
     </main>;
   }
