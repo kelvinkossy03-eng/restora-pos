@@ -159,6 +159,7 @@ async function postHandler(request: NextRequest, path: string[]) {
     const orderType=String(data.orderType||"takeaway");
     if(!["dine_in","takeaway","delivery"].includes(orderType))return fail("Choose dine-in, takeaway or delivery.",400);
     const tableId=data.tableId?String(data.tableId):null;
+    if(orderType==="dine_in"&&!tableId)return fail("Choose an active table for a dine-in order.",400);
     if(tableId){
       if(orderType!=="dine_in")return fail("A table can only be attached to a dine-in order.",400);
       const table=await query("SELECT t.id FROM restora_tables t JOIN restora_restaurants r ON r.id=t.restaurant_id WHERE t.id=$1 AND t.restaurant_id=$2 AND t.active=true AND r.business_type='restaurant' AND r.has_tables=true",[tableId,auth.restaurantId]);
