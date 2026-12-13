@@ -186,7 +186,7 @@ async function postHandler(request: NextRequest, path: string[]) {
     return json({ ok:true,order:result },201);
   }
   if (path[0] === "orders" && path[1] && path[2] === "items") {
-    if (!allowed(auth, ["owner","admin","manager","waiter"])) return fail("Not allowed.",403);
+    if (!allowed(auth, ["owner","admin","manager","waiter","cashier"])) return fail("Not allowed.",403);
     const items = Array.isArray(data.items) ? data.items : [];
     if (!items.length) return fail("Add at least one menu item.");
     const result = await transaction(async (client) => {
