@@ -82,7 +82,7 @@ async function postHandler(request: NextRequest, path: string[]) {
     const username = String(data.username || "").trim().toLowerCase();
     const password = String(data.password || "");
     const email = String(data.email || "").trim().toLowerCase();
-    if (!restaurantName || !ownerName || !username || !email || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || password.length < 8) return fail("Enter the restaurant name, your name, a valid email, a username and a password of at least 8 characters.");
+    if (!restaurantName || !ownerName || !username || !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length < 8) return fail("Enter the restaurant name, your name, a valid email, a username and a password of at least 8 characters.");
     const duplicate = await query("SELECT id FROM restora_users WHERE lower(username)=lower($1) OR lower(email)=lower($2) LIMIT 1", [username,email]);
     if (duplicate.rowCount) return fail("That username or email is already registered. Choose another.", 409);
     const result = await transaction(async (client) => {
