@@ -23,7 +23,7 @@ async function requireAuth(request: Request, roles?: string[]) {
 
 async function snapshot(auth: Auth) {
   const [restaurant, users, tables, categories, products, orders, sales, shifts] = await Promise.all([
-    query("SELECT id,name,phone,address,currency,tax_rate,service_rate,receipt_footer FROM restora_restaurants WHERE id=$1", [auth.restaurantId]),
+    query("SELECT id,name,phone,address,currency,business_type,has_tables,low_stock_threshold,tax_rate,service_rate,receipt_footer FROM restora_restaurants WHERE id=$1", [auth.restaurantId]),
     query("SELECT id,name,username,role,active,created_at FROM restora_users WHERE restaurant_id=$1 ORDER BY created_at", [auth.restaurantId]),
     query("SELECT id,label,section,seats,sort_order,active FROM restora_tables WHERE restaurant_id=$1 AND active=true ORDER BY sort_order,label", [auth.restaurantId]),
     query("SELECT id,name,sort_order FROM restora_categories WHERE restaurant_id=$1 AND active=true ORDER BY sort_order,name", [auth.restaurantId]),
@@ -83,19 +83,25 @@ async function postHandler(request: NextRequest, path: string[]) {
     const password = String(data.password || "");
     const email = String(data.email || "").trim().toLowerCase();
     if (!restaurantName || !ownerName || !username || !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length < 8) return fail("Enter the restaurant name, your name, a valid email, a username and a password of at least 8 characters.");
+    const allowedTypes = ["restaurant","pharmacy","retail","supermarket","other"];
+    const businessType = allowedTypes.includes(String(data.businessType)) ? String(data.businessType) : "other";
+    const hasTables = businessType === "restaurant" && data.hasTables === true;
     const duplicate = await query("SELECT id FROM restora_users WHERE lower(username)=lower($1) OR lower(email)=lower($2) LIMIT 1", [username,email]);
     if (duplicate.rowCount) return fail("That username or email is already registered. Choose another.", 409);
     const result = await transaction(async (client) => {
-      const r = await client.query("INSERT INTO restora_restaurants (name,phone,address,currency) VALUES ($1,$2,$3,'NGN') RETURNING id", [restaurantName, String(data.phone || ""), String(data.address || "")]);
+      const r = await client.query("INSERT INTO restora_restaurants (name,phone,address,currency,business_type,has_tables) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id", [restaurantName, String(data.phone || ""), String(data.address || ""), String(data.currency || "NGN"), businessType, hasTables]);
       const rid = r.rows[0].id;
       const u = await client.query("INSERT INTO restora_users (restaurant_id,name,email,username,role,password_hash) VALUES ($1,$2,$3,$4,'owner',$5) RETURNING id,restaurant_id,name,role", [rid, ownerName, email, username, await hashSecret(password)]);
-      for (const [index, name] of ["Swallow", "Soup", "Protein", "Drinks"].entries()) {
-        const c = await client.query("INSERT INTO restora_categories (restaurant_id,name,sort_order) VALUES ($1,$2,$3) RETURNING id", [rid, name, index]);
-        const cid = c.rows[0].id;
-        const defaults: Array<[string,number,string]> = index === 0 ? [["Garri",500,"Kitchen"],["Fufu",500,"Kitchen"],["Semo",500,"Kitchen"]] : index === 1 ? [["Afang soup",1500,"Kitchen"],["Oha soup",1500,"Kitchen"],["Vegetable soup",1500,"Kitchen"]] : index === 2 ? [["Beef",1000,"Kitchen"],["Shaki",1000,"Kitchen"],["Fried fish",1500,"Kitchen"]] : [["Bottled water",300,"Bar"],["Soft drink",500,"Bar"]];
-        for (const item of defaults) await client.query("INSERT INTO restora_products (restaurant_id,category_id,name,price,station) VALUES ($1,$2,$3,$4,$5)", [rid,cid,item[0],item[1],item[2]]);
+      const starterCategories: Record<string,string[]> = {
+        restaurant:["Food","Drinks","Sides","Proteins"],
+        pharmacy:["Medicines","Over the counter","Personal care","Wellness"],
+        retail:["General goods","Clothing","Home","Accessories"],
+        supermarket:["Groceries","Drinks","Household","Personal care"],
+        other:["Products","Services","Other"]
+      };
+      for (const [index,name] of starterCategories[businessType].entries()) {
+        await client.query("INSERT INTO restora_categories (restaurant_id,name,sort_order) VALUES ($1,$2,$3)",[rid,name,index]);
       }
-      for (let i=1;i<=8;i++) await client.query("INSERT INTO restora_tables (restaurant_id,label,sort_order,seats) VALUES ($1,$2,$3,4)", [rid,"Table "+i,i]);
       await client.query("INSERT INTO restora_audit_events (restaurant_id,user_id,action,entity,details) VALUES ($1,$2,'setup','restaurant',$3)", [rid,u.rows[0].id,JSON.stringify({restaurantName})]);
       return u.rows[0];
     });
@@ -180,14 +186,14 @@ async function postHandler(request: NextRequest, path: string[]) {
     return json({ok:true,payment:result},201);
   }
   if (endpoint === "menu/categories") {
-    if (!allowed(auth,["owner","manager"])) return fail("Not allowed.",403);
+    if (!allowed(auth,["owner","admin","manager"])) return fail("Not allowed.",403);
     const name=String(data.name||"").trim();
     if (!name) return fail("Enter a category name.");
     const r=await query("INSERT INTO restora_categories (restaurant_id,name,sort_order) VALUES ($1,$2,99) RETURNING *",[auth.restaurantId,name]);
     return json({ok:true,category:r.rows[0]},201);
   }
   if (endpoint === "menu/products") {
-    if (!allowed(auth,["owner","manager"])) return fail("Not allowed.",403);
+    if (!allowed(auth,["owner","admin","manager"])) return fail("Not allowed.",403);
     const name=String(data.name||"").trim(),price=Number(data.price);
     if (!name || !Number.isFinite(price) || price<0) return fail("Enter a valid product name and price.");
     const r=await query("INSERT INTO restora_products (restaurant_id,category_id,name,price,station,track_stock,stock_qty) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *",[auth.restaurantId,data.categoryId||null,name,price,String(data.station||"Kitchen"),!!data.trackStock,Math.max(0,Number(data.stockQty)||0)]);
@@ -195,17 +201,17 @@ async function postHandler(request: NextRequest, path: string[]) {
     return json({ok:true,product:r.rows[0]},201);
   }
   if (endpoint === "tables") {
-    if (!allowed(auth,["owner","manager"])) return fail("Not allowed.",403);
+    if (!allowed(auth,["owner","admin","manager"])) return fail("Not allowed.",403);
     const label=String(data.label||"").trim();
     if (!label) return fail("Enter a table name.");
     const r=await query("INSERT INTO restora_tables (restaurant_id,label,section,seats,sort_order) VALUES ($1,$2,$3,$4,99) RETURNING *",[auth.restaurantId,label,String(data.section||"Main floor"),Math.max(1,Number(data.seats)||4)]);
     return json({ok:true,table:r.rows[0]},201);
   }
   if (endpoint === "staff") {
-    if (!allowed(auth,["owner","manager"])) return fail("Not allowed.",403);
+    if (!allowed(auth,["owner","admin","manager"])) return fail("Not allowed.",403);
     const name=String(data.name||"").trim(),username=String(data.username||"").trim().toLowerCase(),role=String(data.role||"");
-    if (!name || !username || !["manager","waiter","kitchen","cashier"].includes(role)) return fail("Enter a name, username and valid staff role.");
-    if (role==="manager" && auth.role!=="owner") return fail("Only the owner can create a manager.",403);
+    if (!name || !username || !["admin","manager","waiter","kitchen","cashier"].includes(role)) return fail("Enter a name, username and valid staff role.");
+    if (["manager","admin"].includes(role) && auth.role!=="owner") return fail("Only the Director can create an Admin or Manager.",403);
     const pin=String(data.pin||"");
     if (!/^\d{4,6}$/.test(pin)) return fail("Set a 4 to 6 digit staff PIN.");
     const r=await query("INSERT INTO restora_users (restaurant_id,name,username,role,pin_hash) VALUES ($1,$2,$3,$4,$5) RETURNING id,name,username,role,active",[auth.restaurantId,name,username,role,await hashSecret(pin)]);
@@ -221,8 +227,9 @@ async function postHandler(request: NextRequest, path: string[]) {
     return json({ok:true,shift:r.rows[0]},201);
   }
   if (endpoint === "settings") {
-    if (!allowed(auth,["owner","manager"])) return fail("Not allowed.",403);
-    const r=await query("UPDATE restora_restaurants SET name=$2,phone=$3,address=$4,receipt_footer=$5,tax_rate=$6,service_rate=$7 WHERE id=$1 RETURNING id,name,phone,address,currency,tax_rate,service_rate,receipt_footer",[auth.restaurantId,String(data.name||"My Restaurant"),String(data.phone||""),String(data.address||""),String(data.receiptFooter||"Thank you. Please come again."),Math.max(0,Number(data.taxRate)||0),Math.max(0,Number(data.serviceRate)||0)]);
+    if (!allowed(auth,["owner","admin","manager"])) return fail("Not allowed.",403);
+    const businessType = ["restaurant","pharmacy","retail","supermarket","other"].includes(String(data.businessType)) ? String(data.businessType) : "restaurant";
+    const r=await query("UPDATE restora_restaurants SET name=$2,phone=$3,address=$4,receipt_footer=$5,tax_rate=$6,service_rate=$7,currency=$8,business_type=$9,has_tables=$10,low_stock_threshold=$11 WHERE id=$1 RETURNING id,name,phone,address,currency,business_type,has_tables,low_stock_threshold,tax_rate,service_rate,receipt_footer",[auth.restaurantId,String(data.name||"My Business"),String(data.phone||""),String(data.address||""),String(data.receiptFooter||"Thank you. Please come again."),Math.max(0,Number(data.taxRate)||0),Math.max(0,Number(data.serviceRate)||0),String(data.currency||"NGN"),businessType,businessType==="restaurant"&&data.hasTables===true,Math.max(0,Number(data.lowStockThreshold)||5)]);
     return json({ok:true,restaurant:r.rows[0]});
   }
   return fail("Endpoint not found.",404);
@@ -241,7 +248,7 @@ async function patchHandler(request: NextRequest, path: string[]) {
     return json({ok:true,item:r.rows[0]});
   }
   if (path[0]==="staff" && path[1]) {
-    if (!allowed(auth,["owner","manager"])) return fail("Not allowed.",403);
+    if (!allowed(auth,["owner","admin","manager"])) return fail("Not allowed.",403);
     const current=await query("SELECT id,role FROM restora_users WHERE id=$1 AND restaurant_id=$2",[path[1],auth.restaurantId]);
     if (!current.rowCount) return fail("Staff member not found.",404);
     const existing=current.rows[0];
