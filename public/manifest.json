@@ -1,7 +1,7 @@
 {
-  "name": "Restora POS — Restaurant Operations",
-  "short_name": "Restora POS",
-  "description": "Restaurant ordering, kitchen and cashier app.",
+  "name": "Restora Business OS",
+  "short_name": "Restora",
+  "description": "Sales, stock, team and operations for restaurants, pharmacies and retail businesses.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
