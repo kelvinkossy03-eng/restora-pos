@@ -196,7 +196,7 @@ async function postHandler(request: NextRequest, path: string[]) {
     if (!allowed(auth,["owner","admin","manager"])) return fail("Not allowed.",403);
     const name=String(data.name||"").trim(),price=Number(data.price);
     if (!name || !Number.isFinite(price) || price<0) return fail("Enter a valid product name and price.");
-    const r=await query("INSERT INTO restora_products (restaurant_id,category_id,name,price,station,track_stock,stock_qty) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *",[auth.restaurantId,data.categoryId||null,name,price,String(data.station||"Kitchen"),!!data.trackStock,Math.max(0,Number(data.stockQty)||0)]);
+    const r=await query("INSERT INTO restora_products (restaurant_id,category_id,name,sku,price,station,track_stock,stock_qty) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *",[auth.restaurantId,data.categoryId||null,name,String(data.sku||""),price,String(data.station||"General"),!!data.trackStock,Math.max(0,Number(data.stockQty)||0)]);
     await audit(auth,"product_created","product",r.rows[0].id,{name,price});
     return json({ok:true,product:r.rows[0]},201);
   }
