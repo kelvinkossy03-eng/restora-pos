@@ -219,9 +219,9 @@ export default function Home(){
     const base=Math.max(0,subtotal-Math.max(0,Number(payValues.discount)||0));
     const tax=Math.round(base*Math.max(0,Number(restaurant.tax_rate)||0))/100;
     const service=Math.round(base*Math.max(0,Number(restaurant.service_rate)||0))/100;
-    return Math.round((base+tax+service+(Number(payValues.tip)||0))*100)/100;
+    return Math.round((base+tax+service+Math.max(0,Number(payValues.tip)||0))*100)/100;
   },[activeOrder,payItems,payValues,restaurant.tax_rate,restaurant.service_rate]);
-  const payTotal=Number(payValues.cash||0)+Number(payValues.transfer||0)+Number(payValues.pos||0);
+  const payTotal=Math.max(0,Number(payValues.cash)||0)+Math.max(0,Number(payValues.transfer)||0)+Math.max(0,Number(payValues.pos)||0);
   const collectPayment=async()=>{
     if(!activeOrder||!payItems.length)return;
     setBusy(true);setError("");
