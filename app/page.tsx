@@ -10,7 +10,6 @@ import {
 
 type AnyRow = Record<string, any>;
 type Tab = "pos" | "kitchen" | "cashier" | "reports" | "manage";
-type AccessArea = "waiter" | "kitchen" | "cashier" | "management";
 type Product = { id:string; category_id:string|null; name:string; sku?:string; price:string|number; cost_price?:string|number; batch_number?:string; expires_on?:string|null; station:string; track_stock:boolean; stock_qty:string|number; available:boolean };
 type Item = { id:string; productId:string|null; name:string; price:string|number; qty:string|number; note:string; status:string; plate:number; paid:boolean };
 type Order = { id:string; table_id:string|null; table_label:string|null; order_type:string; customer_name:string; note:string; created_at:string; updated_at:string; items:Item[] };
@@ -74,7 +73,6 @@ export default function Home(){
   const [setup,setSetup]=useState({restaurantName:"",businessType:"restaurant",hasTables:false,ownerName:"",username:"",password:"",email:"",phone:"",address:""});
   const [login,setLogin]=useState({username:"",secret:"",method:"password"});
   const [showSignup,setShowSignup]=useState(false);
-  const [entryRole,setEntryRole]=useState<AccessArea|null>(null);
   const [editingOrderId,setEditingOrderId]=useState<string|null>(null);
   const [shiftCounts,setShiftCounts]=useState({cash:"0",transfer:"0",pos:"0",note:""});
   const [theme,setTheme]=useState("dark");
@@ -165,8 +163,6 @@ export default function Home(){
     setBusy(true);setError("");
     try{
       const r=await api("auth/login",{method:"POST",body:JSON.stringify(login)});
-      const allowed:Record<AccessArea,string[]>={waiter:["waiter"],kitchen:["kitchen"],cashier:["cashier"],management:["owner","admin","manager"]};
-      if(entryRole&&!allowed[entryRole].includes(String(r.user.role))){await api("auth/logout",{method:"POST",body:"{}"});throw new Error("This account does not have access to the "+(entryRole==="management"?"management":entryRole)+" area. Choose the correct area or ask your Director.");}
       setSession(r.user);setData(await api("snapshot"));notify("Welcome back, "+r.user.name);
     }
     catch(e){setError(e instanceof Error?e.message:"Sign-in failed.");}
