@@ -132,18 +132,21 @@ async function postHandler(request: NextRequest, path: string[]) {
     const productId=String(data.productId||"");
     const quantity=Number(data.quantity);
     if(!productId||!Number.isFinite(quantity)||quantity===0)return fail("Choose a product and enter a non-zero stock quantity.");
-    const current=await query("SELECT id,stock_qty FROM restora_products WHERE id=$1 AND restaurant_id=$2 AND available=true FOR UPDATE",[productId,auth.restaurantId]);
-    if(!current.rowCount)return fail("Product not found or archived.",404);
-    if(Number(current.rows[0].stock_qty)+quantity<0)return fail("Stock cannot be reduced below zero.");
     const costPrice=data.costPrice===undefined?null:Number(data.costPrice);
     if(costPrice!==null&&(!Number.isFinite(costPrice)||costPrice<0))return fail("Enter a valid unit cost.");
-    const updated=await query("UPDATE restora_products SET track_stock=true,stock_qty=stock_qty+$3,cost_price=COALESCE($4,cost_price) WHERE id=$1 AND restaurant_id=$2 RETURNING id,stock_qty,cost_price",[productId,auth.restaurantId,quantity,costPrice]);
-    const movementType=quantity>0?"purchase":"adjustment";
     const reason=String(data.reason|| (quantity>0?"Stock received":"Stock correction"));
     const supplier=String(data.supplier||"");
-    await query("INSERT INTO restora_stock_movements (restaurant_id,product_id,user_id,movement_type,quantity,reason,reference) VALUES ($1,$2,$3,$4,$5,$6,$7)",[auth.restaurantId,productId,auth.id,movementType,quantity,reason,supplier]);
-    await audit(auth,"stock_adjusted","product",productId,{quantity,movementType,reason,supplier});
-    return json({ok:true,product:updated.rows[0]});
+    const result=await transaction(async(client)=>{
+      const current=await client.query("SELECT id,stock_qty FROM restora_products WHERE id=$1 AND restaurant_id=$2 AND available=true FOR UPDATE",[productId,auth.restaurantId]);
+      if(!current.rowCount)throw Object.assign(new Error("Product not found or archived."),{status:404});
+      if(Number(current.rows[0].stock_qty)+quantity<0)throw Object.assign(new Error("Stock cannot be reduced below zero."),{status:400});
+      const updated=await client.query("UPDATE restora_products SET track_stock=true,stock_qty=stock_qty+$3,cost_price=COALESCE($4,cost_price) WHERE id=$1 AND restaurant_id=$2 RETURNING id,stock_qty,cost_price",[productId,auth.restaurantId,quantity,costPrice]);
+      const movementType=quantity>0?"purchase":"adjustment";
+      await client.query("INSERT INTO restora_stock_movements (restaurant_id,product_id,user_id,movement_type,quantity,reason,reference) VALUES ($1,$2,$3,$4,$5,$6,$7)",[auth.restaurantId,productId,auth.id,movementType,quantity,reason,supplier]);
+      return {product:updated.rows[0],movementType};
+    });
+    await audit(auth,"stock_adjusted","product",productId,{quantity,movementType:result.movementType,reason,supplier});
+    return json({ok:true,product:result.product});
   }
   if (endpoint === "orders") {
     if (!allowed(auth, ["owner","admin","manager","waiter"])) return fail("Not allowed.",403);
@@ -219,6 +222,10 @@ async function postHandler(request: NextRequest, path: string[]) {
     if (!allowed(auth,["owner","admin","manager"])) return fail("Not allowed.",403);
     const name=String(data.name||"").trim(),price=Number(data.price);
     if (!name || !Number.isFinite(price) || price<0) return fail("Enter a valid product name and price.");
+    if(data.categoryId){
+      const category=await query("SELECT id FROM restora_categories WHERE id=$1 AND restaurant_id=$2 AND active=true",[data.categoryId,auth.restaurantId]);
+      if(!category.rowCount)return fail("Choose a category from this business.");
+    }
     const costPrice=Math.max(0,Number(data.costPrice)||0);
     const stockQty=Math.max(0,Number(data.stockQty)||0);
     const r=await query("INSERT INTO restora_products (restaurant_id,category_id,name,sku,price,cost_price,batch_number,expires_on,station,track_stock,stock_qty) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *",[auth.restaurantId,data.categoryId||null,name,String(data.sku||""),price,costPrice,String(data.batchNumber||""),data.expiresOn||null,String(data.station||"General"),!!data.trackStock,stockQty]);
@@ -228,6 +235,8 @@ async function postHandler(request: NextRequest, path: string[]) {
   }
   if (endpoint === "tables") {
     if (!allowed(auth,["owner","admin","manager"])) return fail("Not allowed.",403);
+    const business=await query("SELECT business_type,has_tables FROM restora_restaurants WHERE id=$1",[auth.restaurantId]);
+    if(business.rows[0]?.business_type!=="restaurant"||!business.rows[0]?.has_tables)return fail("Enable table service in Business settings before adding tables.",400);
     const label=String(data.label||"").trim();
     if (!label) return fail("Enter a table name.");
     const r=await query("INSERT INTO restora_tables (restaurant_id,label,section,seats,sort_order) VALUES ($1,$2,$3,$4,99) RETURNING *",[auth.restaurantId,label,String(data.section||"Main floor"),Math.max(1,Number(data.seats)||4)]);
