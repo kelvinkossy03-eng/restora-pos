@@ -1773,3 +1773,9 @@ input,select,textarea{font-size:13px!important;min-height:44px;padding:0 12px}
  .shift-reconcile-row>span,.shift-reconcile-row>b{font-size:10px}
  .shift-reconcile-row>strong{font-size:8px}
 }
+
+.bill-actions{display:grid;gap:7px;margin-top:auto}
+.bill-actions .btn{width:100%}
+.btn.danger{background:#3a2522;border:1px solid #70453d;color:#ffc7bb}
+.btn.danger:hover{background:#4a2b26;border-color:#a05b4d}
+@media(max-width:760px){.bill-actions{grid-template-columns:1fr 1fr;gap:6px}.bill-actions .btn{padding:0 8px;font-size:9px}}
