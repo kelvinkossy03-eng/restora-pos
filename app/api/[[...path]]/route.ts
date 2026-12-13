@@ -444,11 +444,11 @@ export async function GET(request: NextRequest, context: { params: Promise<{ pat
 }
 export async function POST(request: NextRequest, context: { params: Promise<{ path?: string[] }> }) {
   try { await initSchema(); return await postHandler(request,(await context.params).path||[]); }
-  catch (error) { const e=error as Error & {status?:number}; return json({error:e.message||"Server error",needsDatabase:(e.message||"").includes("DATABASE_URL")},e.status||500); }
+  catch (error) { const e=error as Error & {status?:number;code?:string}; const duplicate=e.code==="23505"; return json({error:duplicate?"A record with those details already exists.":e.message||"Server error",needsDatabase:(e.message||"").includes("DATABASE_URL")},e.status||(duplicate?409:500)); }
 }
 export async function PATCH(request: NextRequest, context: { params: Promise<{ path?: string[] }> }) {
   try { await initSchema(); return await patchHandler(request,(await context.params).path||[]); }
-  catch (error) { const e=error as Error & {status?:number}; return json({error:e.message||"Server error"},e.status||500); }
+  catch (error) { const e=error as Error & {status?:number;code?:string}; const duplicate=e.code==="23505"; return json({error:duplicate?"A record with those details already exists.":e.message||"Server error"},e.status||(duplicate?409:500)); }
 }
 export async function DELETE(request: NextRequest, context: { params: Promise<{ path?: string[] }> }) {
   try { await initSchema(); return await deleteHandler(request,(await context.params).path||[]); }
