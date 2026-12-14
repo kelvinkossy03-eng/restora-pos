@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { createHash, randomBytes } from "node:crypto";
 import { compareSecret, hashSecret, initSchema, issueSession, query, readSession, sessionCookie, transaction } from "@/lib/db";
 
 export const runtime = "nodejs";
@@ -33,7 +34,7 @@ async function snapshot(auth: Auth) {
   const canViewFinancial=["owner","admin","manager","cashier"].includes(auth.role);
   const [restaurant, users, tables, categories, products, orders, sales, shifts, shiftTotals, stockMovements] = await Promise.all([
     query("SELECT id,name,phone,address,currency,business_type,has_tables,low_stock_threshold,tax_rate,service_rate,receipt_footer FROM restora_restaurants WHERE id=$1", [auth.restaurantId]),
-    canManage?query("SELECT id,name,username,role,active,created_at FROM restora_users WHERE restaurant_id=$1 ORDER BY created_at", [auth.restaurantId]):Promise.resolve({rows:[] as any[]}),
+    canManage?query("SELECT u.id,u.name,u.username,u.role,u.active,u.created_at,EXISTS(SELECT 1 FROM restora_nfc_cards n WHERE n.user_id=u.id AND n.restaurant_id=u.restaurant_id AND n.active=true) AS nfc_enabled FROM restora_users u WHERE u.restaurant_id=$1 ORDER BY u.created_at", [auth.restaurantId]):Promise.resolve({rows:[] as any[]}),
     query("SELECT id,label,section,seats,sort_order,active FROM restora_tables WHERE restaurant_id=$1 AND active=true ORDER BY sort_order,label", [auth.restaurantId]),
     query("SELECT id,name,sort_order FROM restora_categories WHERE restaurant_id=$1 AND active=true ORDER BY sort_order,name", [auth.restaurantId]),
     canManage?query("SELECT id,category_id,name,sku,price,cost_price,batch_number,expires_on,(expires_on IS NOT NULL AND expires_on < (now() AT TIME ZONE 'Africa/Lagos')::date) AS expired,station,track_stock,stock_qty,available FROM restora_products WHERE restaurant_id=$1 ORDER BY name", [auth.restaurantId]):query("SELECT id,category_id,name,sku,price,expires_on,(expires_on IS NOT NULL AND expires_on < (now() AT TIME ZONE 'Africa/Lagos')::date) AS expired,station,track_stock,stock_qty,available FROM restora_products WHERE restaurant_id=$1 ORDER BY name", [auth.restaurantId]),
@@ -89,6 +90,20 @@ async function getHandler(request: NextRequest, path: string[]) {
 async function postHandler(request: NextRequest, path: string[]) {
   const endpoint = path.join("/");
   const data = await body(request);
+  if (endpoint === "auth/nfc-login") {
+    const token=String(data.token||"").trim();
+    if(!/^[A-Za-z0-9_-]{40,100}$/.test(token))return fail("This NFC card is not a valid Restora staff card.",401);
+    const tokenHash=createHash("sha256").update(token).digest("hex");
+    const card=await query("SELECT n.id AS card_id,u.id,u.restaurant_id,u.name,u.role,u.username FROM restora_nfc_cards n JOIN restora_users u ON u.id=n.user_id AND u.restaurant_id=n.restaurant_id WHERE n.token_hash=$1 AND n.active=true AND u.active=true LIMIT 1",[tokenHash]);
+    if(!card.rowCount)return fail("This staff card is not active. Ask your Director to issue or reactivate a card.",401);
+    await query("UPDATE restora_nfc_cards SET last_used_at=now() WHERE id=$1",[card.rows[0].card_id]);
+    const user=card.rows[0];
+    await query("DELETE FROM restora_login_attempts WHERE username=$1",[user.username]);
+    const sessionUser={id:user.id,restaurant_id:user.restaurant_id,name:user.name,role:user.role};
+    const signed=await issueSession(sessionUser);
+    await audit({id:user.id,restaurantId:user.restaurant_id,name:user.name,role:user.role},"nfc_login","nfc_card",user.card_id,{});
+    return json({ok:true,user:{id:user.id,name:user.name,role:user.role}},200,{"Set-Cookie":sessionCookie(signed)});
+  }
   if (endpoint === "setup") {
     await initSchema();
     const restaurantName = String(data.restaurantName || "").trim();
@@ -330,6 +345,18 @@ async function postHandler(request: NextRequest, path: string[]) {
     await audit(auth,"staff_created","user",r.rows[0].id,{role,username});
     return json({ok:true,user:r.rows[0]},201);
   }
+  if (path[0]==="staff" && path[1] && path[2]==="nfc") {
+    if (!allowed(auth,["owner","admin","manager"])) return fail("Not allowed.",403);
+    const target=await query("SELECT id,role FROM restora_users WHERE id=$1 AND restaurant_id=$2 AND active=true",[path[1],auth.restaurantId]);
+    if(!target.rowCount||target.rows[0].role==="owner")return fail("Active staff account not found.",404);
+    if(["admin","manager"].includes(target.rows[0].role)&&auth.role!=="owner")return fail("Only the Director can issue cards for Admins and Managers.",403);
+    await query("UPDATE restora_nfc_cards SET active=false WHERE user_id=$1 AND restaurant_id=$2 AND active=true",[path[1],auth.restaurantId]);
+    const token=randomBytes(32).toString("base64url");
+    const tokenHash=createHash("sha256").update(token).digest("hex");
+    await query("INSERT INTO restora_nfc_cards (restaurant_id,user_id,token_hash) VALUES ($1,$2,$3)",[auth.restaurantId,path[1],tokenHash]);
+    await audit(auth,"nfc_card_issued","user",path[1]);
+    return json({ok:true,token,format:"RESTORA_STAFF:"+token,warning:"This standard NFC tag stores a bearer credential and can be copied. Use a secure cryptographic NFC card for clone-resistant access."},201);
+  }
   if (endpoint === "shifts/open") {
     if (!allowed(auth,["owner","admin","manager","cashier"])) return fail("Not allowed.",403);
     const existing=await query("SELECT id FROM restora_shifts WHERE restaurant_id=$1 AND closed_at IS NULL LIMIT 1",[auth.restaurantId]);
@@ -407,6 +434,15 @@ async function patchHandler(request: NextRequest, path: string[]) {
     const r=await query("UPDATE restora_order_items SET status=$2 WHERE id=$1 RETURNING id,status",[path[1],status]);
     await audit(auth,"item_status_changed","order_item",path[1],{status});
     return json({ok:true,item:r.rows[0]});
+  }
+  if (path[0]==="staff" && path[1] && path[2]==="nfc") {
+    if(!allowed(auth,["owner","admin","manager"]))return fail("Not allowed.",403);
+    const target=await query("SELECT role FROM restora_users WHERE id=$1 AND restaurant_id=$2",[path[1],auth.restaurantId]);
+    if(!target.rowCount||target.rows[0].role==="owner")return fail("Staff account not found.",404);
+    if(["admin","manager"].includes(target.rows[0].role)&&auth.role!=="owner")return fail("Only the Director can revoke cards for Admins and Managers.",403);
+    const r=await query("UPDATE restora_nfc_cards SET active=false WHERE user_id=$1 AND restaurant_id=$2 AND active=true RETURNING id",[path[1],auth.restaurantId]);
+    await audit(auth,"nfc_card_revoked","user",path[1],{cardsRevoked:r.rowCount});
+    return json({ok:true,revoked:r.rowCount});
   }
   if (path[0]==="staff" && path[1]) {
     if (!allowed(auth,["owner","admin","manager"])) return fail("Not allowed.",403);
