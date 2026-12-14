@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Activity, AlertTriangle, ArrowDownRight, ArrowLeft, ArrowRight, BarChart3, Bell, Calculator, Check, ChefHat,
   ChevronDown, CircleDollarSign, Clock3, Coffee, CreditCard, LayoutDashboard,
-  LogOut, Minus, Package, Pencil, Plus, Printer, RefreshCw, Search, Settings, ShieldCheck, Trash2,
+  LogOut, Minus, Nfc, Package, Pencil, Plus, Printer, RefreshCw, Search, Settings, ShieldCheck, Trash2,
   ShoppingBag, ShoppingCart, Table2, Users, Utensils, Wallet, X, Zap
 } from "lucide-react";
 
@@ -73,6 +73,8 @@ export default function Home(){
   const [newStaff,setNewStaff]=useState({name:"",username:"",role:"cashier",pin:""});
   const [setup,setSetup]=useState({restaurantName:"",businessType:"restaurant",hasTables:false,ownerName:"",username:"",password:"",email:"",phone:"",address:""});
   const [login,setLogin]=useState({username:"",secret:"",method:"password"});
+  const [nfcListening,setNfcListening]=useState(false);
+  const [nfcMessage,setNfcMessage]=useState("");
   const [showSignup,setShowSignup]=useState(false);
   const [editingOrderId,setEditingOrderId]=useState<string|null>(null);
   const [shiftCounts,setShiftCounts]=useState({cash:"0",transfer:"0",pos:"0",note:""});
@@ -165,13 +167,56 @@ export default function Home(){
 
   const notify=(message:string)=>setNotice(message);
   const logout=async()=>{try{await api("auth/logout",{method:"POST",body:"{}"})}catch{}setSession(null);setData(null);setTab("pos");setCart([]);};
+  const finishSignIn=async(r:AnyRow)=>{
+    const fresh=await api("snapshot");setSession(fresh.user||r.user);setData(fresh);setTab((fresh.user||r.user).role==="kitchen"?"kitchen":"pos");setConnectionStatus("connected");setNfcListening(false);setNfcMessage("");notify("Welcome back, "+(r.user?.name||"team member"));
+  };
   const signIn=async()=>{
     setBusy(true);setError("");
-    try{
-      const r=await api("auth/login",{method:"POST",body:JSON.stringify(login)});
-      const fresh=await api("snapshot");setSession(fresh.user||r.user);setData(fresh);setTab((fresh.user||r.user).role==="kitchen"?"kitchen":"pos");setConnectionStatus("connected");notify("Welcome back, "+r.user.name);
-    }
+    try{const r=await api("auth/login",{method:"POST",body:JSON.stringify(login)});await finishSignIn(r);}
     catch(e){setError(e instanceof Error?e.message:"Sign-in failed.");}
+    finally{setBusy(false)}
+  };
+  const startNfcLogin=async()=>{
+    const Reader=(window as any).NDEFReader;
+    if(!Reader){setError("NFC scanning requires a compatible Android phone with NFC and Chrome. Enable NFC in your phone settings.");return;}
+    setBusy(true);setError("");setNfcMessage("Hold your Restora staff card near the back of this phone.");
+    try{
+      const reader=new Reader();await reader.scan();setNfcListening(true);setNfcMessage("Ready to scan. Hold the staff card against the phone.");
+      reader.onreading=async(event:any)=>{
+        try{
+          let token="";
+          for(const record of event.message.records||[]){
+            if(record.recordType!=="text")continue;
+            const value=new TextDecoder().decode(record.data);
+            if(value.startsWith("RESTORA_STAFF:")){token=value.slice("RESTORA_STAFF:".length).trim();break;}
+          }
+          if(!token){setError("This is not a Restora staff card. Try again or use your PIN.");return;}
+          setBusy(true);const result=await api("auth/nfc-login",{method:"POST",body:JSON.stringify({token})});await finishSignIn(result);
+        }catch(e){setError(e instanceof Error?e.message:"NFC sign-in failed.");setNfcListening(false);setNfcMessage("");}
+        finally{setBusy(false)}
+      };
+      reader.onreadingerror=()=>setError("Could not read this card. Hold it still or use your PIN.");
+    }catch(e){setNfcListening(false);setNfcMessage("");setError(e instanceof Error?e.message:"Could not start NFC. Check phone NFC settings and browser permissions.");}
+    finally{setBusy(false)}
+  };
+  const manageNfcCard=async(staff:AnyRow)=>{
+    const Reader=(window as any).NDEFReader;
+    if(!Reader){setError("Card writing requires a compatible Android phone with NFC and Chrome. Enable NFC and open Restora in Chrome.");return;}
+    if(staff.nfc_enabled){
+      if(!window.confirm("Revoke this staff member's current NFC card? The card will stop signing in immediately."))return;
+      setBusy(true);setError("");
+      try{await api("staff/"+staff.id+"/nfc",{method:"PATCH",body:"{}"});await refresh();notify("NFC card revoked.");}
+      catch(e){setError(e instanceof Error?e.message:"Could not revoke NFC card.");}
+      finally{setBusy(false)}
+      return;
+    }
+    if(!window.confirm("Issue a Restora NFC card for "+staff.name+"? Keep the card private. A standard NFC tag can be copied."))return;
+    setBusy(true);setError("");
+    try{
+      const issued=await api("staff/"+staff.id+"/nfc",{method:"POST",body:"{}"});
+      const writer=new Reader();await writer.write({records:[{recordType:"text",data:issued.format}]});
+      await refresh();notify("NFC staff card issued and written successfully.");
+    }catch(e){setError(e instanceof Error?e.message:"Could not write NFC card. The card may need to be held closer to the phone.");}
     finally{setBusy(false)}
   };
   const createRestaurant=async()=>{
@@ -430,7 +475,12 @@ export default function Home(){
             <span className="entry-kicker">WORKSPACE SIGN-IN</span>
             <h1>Sign in to Restora</h1>
             <p className="entry-login-copy">Use your username and password or staff PIN.</p>
-            <label>Username<input autoComplete="username" value={login.username} onChange={e=>setLogin({...login,username:e.target.value})} placeholder="Enter your username"/></label>
+            <div className="nfc-login-panel">
+              <button type="button" className="nfc-login-button" onClick={startNfcLogin} disabled={busy||nfcListening}><Nfc size={20}/><span><b>{nfcListening?"Waiting for card…":"Tap staff NFC card"}</b><small>{nfcListening?"Hold the card near the back of this phone":"Sign in without typing a username or PIN"}</small></span><ArrowRight size={17}/></button>
+              {nfcMessage&&<p className="nfc-status">{nfcMessage}</p>}
+              <div className="nfc-divider"><span>OR SIGN IN MANUALLY</span></div>
+            </div>
+                        <label>Username<input autoComplete="username" value={login.username} onChange={e=>setLogin({...login,username:e.target.value})} placeholder="Enter your username"/></label>
             <label>Sign in with<div className="choice-row"><button type="button" className={login.method==="password"?"selected":""} onClick={()=>setLogin({...login,method:"password",secret:""})}>Password</button><button type="button" className={login.method==="pin"?"selected":""} onClick={()=>setLogin({...login,method:"pin",secret:""})}>Staff PIN</button></div></label>
             <label>{login.method==="pin"?"4–6 digit PIN":"Password"}<input autoComplete={login.method==="pin"?"one-time-code":"current-password"} type="password" inputMode={login.method==="pin"?"numeric":"text"} maxLength={login.method==="pin"?6:undefined} value={login.secret} onChange={e=>setLogin({...login,secret:login.method==="pin"?e.target.value.replace(/\D/g,"").slice(0,6):e.target.value})} placeholder={login.method==="pin"?"Enter your 4–6 digit PIN":"Enter your password"}/></label>
             {error&&<p className="error-line">{error}</p>}
@@ -614,6 +664,7 @@ export default function Home(){
             <div className="team-avatar">{String(u.name||"?").slice(0,1).toUpperCase()}</div>
             <div className="team-member-info"><b>{u.name}</b><small>@{u.username} · {u.active?"Active":"Disabled"}</small></div>
             <span className={"role-chip "+(u.role==="owner"?"owner-chip":u.role==="admin"?"admin-chip":"")}>{roleName(u.role)}</span>
+            {u.role!=="owner"&&<button className={"nfc-staff-button "+(u.nfc_enabled?"linked":"")} title={u.nfc_enabled?"Revoke NFC card":"Issue NFC card"} onClick={()=>manageNfcCard(u)} disabled={busy}><Nfc size={15}/>{u.nfc_enabled?"Card linked":"NFC card"}</button>}
             <div className="team-actions">{u.role!=="owner"&&<>{(role==="owner"||!["admin","manager"].includes(u.role))&&<button title="Edit staff account" onClick={()=>openStaffForm(u)}><PencilIcon/></button>}{u.active?<button className="danger-icon" title="Disable staff account" onClick={async()=>{if(!window.confirm("Disable this staff login?"))return;try{await api("staff/"+u.id,{method:"DELETE"});await refresh();notify("Staff access disabled.")}catch(e){setError(e instanceof Error?e.message:"Could not disable staff.")}}}><TrashIcon/></button>:<button title="Restore staff access" onClick={()=>updateStaff(u.id,{active:true})}><RefreshCw size={15}/></button>}</>}</div>
           </div>)}</div>
           <div className="team-hint"><ShieldCheck size={15}/> Director controls Admin and Manager appointments. Admins can manage day-to-day staff, catalogue and stock without owning the business.</div>
