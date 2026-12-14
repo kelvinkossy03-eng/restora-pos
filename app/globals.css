@@ -1918,3 +1918,24 @@ html,body{background:#090d15;color:#f4f7fc}
  .admin-overview{gap:7px}
  .team-role-guide{grid-template-columns:1fr 1fr}
 }
+
+
+/* NFC staff access */
+.nfc-login-panel{margin:14px 0 16px}
+.nfc-login-button{width:100%;min-height:68px;display:flex;align-items:center;gap:12px;padding:13px 14px;border:1px solid #3d6591;border-radius:15px;background:linear-gradient(115deg,#1b3555,#14243a);color:#eaf4ff;text-align:left}
+.nfc-login-button>svg:first-child{width:39px;height:39px;padding:9px;border-radius:12px;background:#294c75;color:#c4e0ff;flex:none}
+.nfc-login-button>span{display:flex;flex:1;min-width:0;flex-direction:column;gap:4px}
+.nfc-login-button b{font-size:13px}
+.nfc-login-button small{font-size:10px;color:#a9c3e3;line-height:1.4}
+.nfc-login-button>svg:last-child{color:#a9cfff}
+.nfc-login-button:disabled{opacity:.65}
+.nfc-status{margin:8px 2px;color:#a9cfff;font-size:11px;line-height:1.5}
+.nfc-divider{display:flex;align-items:center;gap:10px;margin:15px 0 4px;color:#75869d;font-size:9px;font-weight:800;letter-spacing:.14em}
+.nfc-divider:before,.nfc-divider:after{content:"";height:1px;flex:1;background:#2c3a50}
+.nfc-staff-button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:0 10px;border:1px solid #3d5b7b;border-radius:10px;background:#18283d;color:#bdd9fa;font-size:10px;font-weight:750;white-space:nowrap}
+.nfc-staff-button.linked{background:#17352f;border-color:#326e5c;color:#9ce6c5}
+@media(max-width:760px){
+ .nfc-login-button{min-height:70px;padding:12px;border-radius:14px}
+ .nfc-staff-button{flex:1;min-height:42px}
+ .team-member{gap:7px}
+}
