@@ -1939,3 +1939,10 @@ html,body{background:#090d15;color:#f4f7fc}
  .nfc-staff-button{flex:1;min-height:42px}
  .team-member{gap:7px}
 }
+
+
+/* Explicit workspace logout action */
+.profile-btn.logout-action{min-height:36px;padding:0 12px;border:1px solid #3a4d63;border-radius:11px;background:#172438;color:#dceaff;font-weight:750;gap:8px}
+.profile-btn.logout-action:hover{background:#223752;border-color:#80b8f4;color:#fff}
+.profile-btn.logout-action svg{flex:none}
+@media(max-width:760px){.profile-btn.logout-action{min-width:40px;min-height:38px;padding:0 10px}.profile-btn.logout-action span{display:inline}}
