@@ -1960,3 +1960,15 @@ html,body{background:#090d15;color:#f4f7fc}
 .plate-picker-tabs button{position:relative;white-space:nowrap;border:1px solid var(--line,rgba(255,255,255,.16));border-radius:999px;padding:8px 13px;background:transparent;color:inherit;font-size:12px;font-weight:650}
 .plate-picker-tabs button.active{background:rgba(52,211,153,.15);border-color:rgba(52,211,153,.65);color:var(--text,#fff)}
 .plate-picker-tabs button i{display:inline-block;width:5px;height:5px;border-radius:50%;background:#34d399;margin-left:6px;vertical-align:middle}
+
+
+/* Keep guest selection directly above the menu so each item is assigned intentionally. */
+.plate-current-indicator{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0 0;padding:11px 13px;border:1px solid #42618a;border-radius:12px;background:#172941}
+.plate-current-indicator>span{font-size:9px;font-weight:850;letter-spacing:.12em;color:#9db6d6}
+.plate-current-indicator>b{font-size:13px;color:#dceaff}
+.plate-current-indicator>small{width:100%;font-size:10px;color:#9eafc5}
+.order-fields+.plate-current-indicator+.plate-picker{margin-top:8px}
+.plate-picker{margin:8px 0 14px}
+.plate-picker-tabs button.active{background:#294a72;border-color:#83baff;color:#f2f7ff;box-shadow:0 0 0 2px #83baff20}
+.plate-picker-head button{min-height:38px;color:#e3efff;border-color:#47678d;background:#1a2c43}
+@media(max-width:760px){.plate-current-indicator{padding:10px 11px}.plate-current-indicator>small{font-size:9px}}
