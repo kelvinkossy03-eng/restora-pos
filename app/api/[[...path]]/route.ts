@@ -261,6 +261,8 @@ async function postHandler(request: NextRequest, path: string[]) {
     if (!allowed(auth, ["owner","admin","manager","waiter","cashier"])) return fail("Not allowed.",403);
     const items = Array.isArray(data.items) ? data.items : [];
     if (!items.length) return fail("Add at least one menu item.");
+    const workflow=await query("SELECT prep_mode FROM restora_restaurants WHERE id=$1",[auth.restaurantId]);
+    const initialItemStatus=workflow.rows[0]?.prep_mode==="pre_prepared"?"ready":"pending";
     const result = await transaction(async (client) => {
       const order = await client.query("SELECT id FROM restora_orders WHERE id=$1 AND restaurant_id=$2 AND closed_at IS NULL FOR UPDATE", [path[1],auth.restaurantId]);
       if (!order.rowCount) throw Object.assign(new Error("This order is already closed or does not exist."),{status:409});
@@ -270,7 +272,7 @@ async function postHandler(request: NextRequest, path: string[]) {
         if(product.rows[0].expired)throw Object.assign(new Error(product.rows[0].name+" is past its expiry date and cannot be sold."),{status:409});
         const requestedQty=Math.max(1,Number(item.qty)||1);
         if(product.rows[0].track_stock&&Number(product.rows[0].stock_qty)-Number(product.rows[0].reserved_qty)<requestedQty)throw Object.assign(new Error(product.rows[0].name+" does not have enough available stock."),{status:409});
-        await client.query("INSERT INTO restora_order_items (order_id,product_id,name,price,qty,note,plate,status) VALUES ($1,$2,$3,$4,$5,$6,$7,'pending')", [path[1],product.rows[0].id,product.rows[0].name,product.rows[0].price,requestedQty,String(item.note||""),Math.max(1,Number(item.plate)||1)]);
+        await client.query("INSERT INTO restora_order_items (order_id,product_id,name,price,qty,note,plate,status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)", [path[1],product.rows[0].id,product.rows[0].name,product.rows[0].price,requestedQty,String(item.note||""),Math.max(1,Number(item.plate)||1),initialItemStatus]);
       }
       await client.query("UPDATE restora_orders SET note=CASE WHEN $2='' THEN note ELSE $2 END,updated_at=now() WHERE id=$1", [path[1],String(data.note||"")]);
       return {id:path[1]};
