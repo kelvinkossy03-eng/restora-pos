@@ -461,7 +461,7 @@ async function patchHandler(request: NextRequest, path: string[]) {
     if(!currentItem.rowCount)return fail("Order item not found.",404);
     const previousStatus=String(currentItem.rows[0].status);
     if(auth.role==="kitchen"&&!(previousStatus==="pending"&&status==="cooking")&&!(previousStatus==="cooking"&&status==="ready"))return fail("Kitchen staff can only move an item from New to Cooking, then Cooking to Ready.",403);
-    if(auth.role==="waiter"&&!(previousStatus==="ready"&&status==="served"))return fail("Waiters can mark an item as served only after the kitchen marks it Ready.",403);
+    if(auth.role==="waiter"){const workflow=await query("SELECT kitchen_output FROM restora_restaurants WHERE id=$1",[auth.restaurantId]);const printerReady=workflow.rows[0]?.kitchen_output==="printer"&&previousStatus==="pending"&&status==="ready";const serving=previousStatus==="ready"&&status==="served";if(!printerReady&&!serving)return fail("Waiters can mark printed items ready after plating, or mark ready items as served.",403);}
     const r=await query("UPDATE restora_order_items SET status=$2 WHERE id=$1 RETURNING id,status",[path[1],status]);
     await audit(auth,"item_status_changed","order_item",path[1],{status});
     return json({ok:true,item:r.rows[0]});
