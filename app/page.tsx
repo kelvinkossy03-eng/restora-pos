@@ -244,7 +244,7 @@ export default function Home(){
     try{
       const payload={tableId:selectedTable,orderType,customerName:customer,note:orderNote,items:cart.map(i=>({productId:i.productId,qty:i.qty,plate:i.plate,note:i.note}))};
       const r=editingOrderId?await api("orders/"+editingOrderId+"/items",{method:"POST",body:JSON.stringify({items:payload.items,note:orderNote})}):await api("orders",{method:"POST",body:JSON.stringify(payload)});
-      setModal(null);setCart([]);setEditingOrderId(null);await refresh();notify(isRestaurant?(editingOrderId?"Items added to the order.":"Order sent to kitchen."):(editingOrderId?"Items added to the sale.":"Sale saved. Ready for checkout."));setActiveOrder(r.order);if(!isRestaurant)setTab("cashier");
+      setModal(null);setCart([]);setEditingOrderId(null);setActiveOrder(null);await refresh();notify(isRestaurant?(editingOrderId?"Items added to the order.":"Order sent to kitchen."):(editingOrderId?"Items added to the sale.":"Sale saved. Ready for checkout."));if(!isRestaurant)setTab("cashier");
     }catch(e){setError(e instanceof Error?e.message:"Could not send order.");}
     finally{setBusy(false)}
   };
