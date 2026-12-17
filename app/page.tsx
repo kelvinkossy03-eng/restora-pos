@@ -511,7 +511,7 @@ export default function Home(){
       <header className="topbar">
         <div className="mobile-brand"><BrandMark/><span className="mobile-brand-word">restora <b>POS</b></span><small>{restaurant.name||businessTypeLabel}</small></div>
         <div className="breadcrumb"><span>{restaurant.name||businessTypeLabel}</span><span className="breadcrumb-slash">/</span><b>{nav.find(n=>n.id===tab)?.label||"Orders"}</b></div>
-        <div className="top-actions"><span className={"live-pill "+(connectionStatus==="connected"?"":"offline")}><i></i> {connectionStatus==="connected"?"CONNECTED":"RECONNECTING"}</span><button className="icon-btn" onClick={refresh} title="Refresh workspace"><RefreshCw size={17}/></button><button className="profile-btn" onClick={logout}><div className="avatar">{String(session.name||"U").slice(0,1).toUpperCase()}</div><span>{session.name}</span><ChevronDown size={14}/></button></div>
+        <div className="top-actions"><span className={"live-pill "+(connectionStatus==="connected"?"":"offline")}><i></i> {connectionStatus==="connected"?"CONNECTED":"RECONNECTING"}</span><button className="icon-btn" onClick={refresh} title="Refresh workspace"><RefreshCw size={17}/></button><button className="profile-btn logout-action" onClick={logout} title="Log out of Restora POS"><LogOut size={16}/><span>Logout</span></button></div>
       </header>
 
       {error&&<div className="alert-bar"><span>{error}</span><button onClick={()=>setError("")}><X size={16}/></button></div>}
