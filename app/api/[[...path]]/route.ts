@@ -11,6 +11,21 @@ const json = (data: unknown, status = 200, headers?: HeadersInit) =>
 const body = async (request: Request) => request.json().catch(() => ({}));
 const fail = (message: string, status = 400) => json({ error: message }, status);
 const allowed = (auth: Auth, roles: string[]) => roles.includes(auth.role);
+
+// Cookie-authenticated mutations must originate from this app. SameSite cookies
+// are useful defense-in-depth, but checking Origin also protects deployments where
+// browsers or embedded clients send cookies in unexpected cross-site contexts.
+const rejectCrossSiteMutation = (request: Request) => {
+  const origin = request.headers.get("origin");
+  const fetchSite = request.headers.get("sec-fetch-site");
+  if (origin && origin !== new URL(request.url).origin) {
+    return fail("Cross-site requests are not allowed.", 403);
+  }
+  if (!origin && fetchSite === "cross-site") {
+    return fail("Cross-site requests are not allowed.", 403);
+  }
+  return null;
+};
 const audit = async (auth: Auth, action: string, entity: string, entityId = "", details: unknown = {}) => {
   try {
     await query("INSERT INTO restora_audit_events (restaurant_id,user_id,action,entity,entity_id,details) VALUES ($1,$2,$3,$4,$5,$6)", [auth.restaurantId, auth.id, action, entity, entityId, JSON.stringify(details)]);
@@ -584,14 +599,20 @@ export async function GET(request: NextRequest, context: { params: Promise<{ pat
   catch (error) { const e=error as Error & {status?:number}; return json({error:e.message||"Server error",needsDatabase:(e.message||"").includes("DATABASE_URL")},e.status||503); }
 }
 export async function POST(request: NextRequest, context: { params: Promise<{ path?: string[] }> }) {
+  const crossSite = rejectCrossSiteMutation(request);
+  if (crossSite) return crossSite;
   try { await initSchema(); return await postHandler(request,(await context.params).path||[]); }
   catch (error) { const e=error as Error & {status?:number;code?:string}; const duplicate=e.code==="23505"; return json({error:duplicate?"A record with those details already exists.":e.message||"Server error",needsDatabase:(e.message||"").includes("DATABASE_URL")},e.status||(duplicate?409:500)); }
 }
 export async function PATCH(request: NextRequest, context: { params: Promise<{ path?: string[] }> }) {
+  const crossSite = rejectCrossSiteMutation(request);
+  if (crossSite) return crossSite;
   try { await initSchema(); return await patchHandler(request,(await context.params).path||[]); }
   catch (error) { const e=error as Error & {status?:number;code?:string}; const duplicate=e.code==="23505"; return json({error:duplicate?"A record with those details already exists.":e.message||"Server error"},e.status||(duplicate?409:500)); }
 }
 export async function DELETE(request: NextRequest, context: { params: Promise<{ path?: string[] }> }) {
+  const crossSite = rejectCrossSiteMutation(request);
+  if (crossSite) return crossSite;
   try { await initSchema(); return await deleteHandler(request,(await context.params).path||[]); }
   catch (error) { const e=error as Error & {status?:number}; return json({error:e.message||"Server error"},e.status||500); }
 }
