@@ -118,10 +118,17 @@ async function postHandler(request: NextRequest, path: string[]) {
     const currency=["NGN","USD","GBP","EUR"].includes(String(data.currency))?String(data.currency):"NGN";
     const duplicate = await query("SELECT id FROM restora_users WHERE lower(username)=lower($1) OR lower(email)=lower($2) LIMIT 1", [username,email]);
     if (duplicate.rowCount) return fail("That username or email is already registered. Choose another.", 409);
+    const passwordHash = await hashSecret(password);
     const result = await transaction(async (client) => {
+      // Serialize first-time setup attempts across serverless instances. The lock is
+      // transaction-scoped, so it is automatically released on commit or rollback.
+      await client.query("SELECT pg_advisory_xact_lock(72657374, 6)");
+      const existing = await client.query("SELECT 1 FROM restora_restaurants LIMIT 1");
+      if (existing.rowCount) return null;
+
       const r = await client.query("INSERT INTO restora_restaurants (name,phone,address,currency,business_type,has_tables) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id", [restaurantName, String(data.phone || ""), String(data.address || ""), currency, businessType, hasTables]);
       const rid = r.rows[0].id;
-      const u = await client.query("INSERT INTO restora_users (restaurant_id,name,email,username,role,password_hash) VALUES ($1,$2,$3,$4,'owner',$5) RETURNING id,restaurant_id,name,role", [rid, ownerName, email, username, await hashSecret(password)]);
+      const u = await client.query("INSERT INTO restora_users (restaurant_id,name,email,username,role,password_hash) VALUES ($1,$2,$3,$4,'owner',$5) RETURNING id,restaurant_id,name,role", [rid, ownerName, email, username, passwordHash]);
       const starterCategories: Record<string,string[]> = {
         restaurant:["Food","Drinks","Sides","Proteins"],
         pharmacy:["Medicines","Over the counter","Personal care","Wellness"],
@@ -135,6 +142,7 @@ async function postHandler(request: NextRequest, path: string[]) {
       await client.query("INSERT INTO restora_audit_events (restaurant_id,user_id,action,entity,details) VALUES ($1,$2,'setup','restaurant',$3)", [rid,u.rows[0].id,JSON.stringify({restaurantName})]);
       return u.rows[0];
     });
+    if (!result) return fail("Restora has already been set up. Ask an existing Director to create staff accounts.", 409);
     const token = await issueSession(result);
     return json({ ok: true, user: result }, 201, { "Set-Cookie": sessionCookie(token) });
   }
