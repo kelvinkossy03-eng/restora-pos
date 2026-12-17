@@ -48,7 +48,7 @@ async function snapshot(auth: Auth) {
   const canManage=["owner","admin","manager"].includes(auth.role);
   const canViewFinancial=["owner","admin","manager","cashier"].includes(auth.role);
   const [restaurant, users, tables, categories, products, orders, sales, shifts, shiftTotals, stockMovements] = await Promise.all([
-    query("SELECT id,name,phone,address,currency,business_type,has_tables,low_stock_threshold,tax_rate,service_rate,receipt_footer FROM restora_restaurants WHERE id=$1", [auth.restaurantId]),
+    query("SELECT id,name,phone,address,currency,business_type,has_tables,prep_mode,kitchen_output,low_stock_threshold,tax_rate,service_rate,receipt_footer FROM restora_restaurants WHERE id=$1", [auth.restaurantId]),
     canManage?query("SELECT u.id,u.name,u.username,u.role,u.active,u.created_at,EXISTS(SELECT 1 FROM restora_nfc_cards n WHERE n.user_id=u.id AND n.restaurant_id=u.restaurant_id AND n.active=true) AS nfc_enabled FROM restora_users u WHERE u.restaurant_id=$1 ORDER BY u.created_at", [auth.restaurantId]):Promise.resolve({rows:[] as any[]}),
     query("SELECT id,label,section,seats,sort_order,active FROM restora_tables WHERE restaurant_id=$1 AND active=true ORDER BY sort_order,label", [auth.restaurantId]),
     query("SELECT id,name,sort_order FROM restora_categories WHERE restaurant_id=$1 AND active=true ORDER BY sort_order,name", [auth.restaurantId]),
@@ -219,6 +219,8 @@ async function postHandler(request: NextRequest, path: string[]) {
       const table=await query("SELECT t.id FROM restora_tables t JOIN restora_restaurants r ON r.id=t.restaurant_id WHERE t.id=$1 AND t.restaurant_id=$2 AND t.active=true AND r.business_type='restaurant' AND r.has_tables=true",[tableId,auth.restaurantId]);
       if(!table.rowCount)return fail("That table is not active in this business workspace.",400);
     }
+    const workflow=await query("SELECT prep_mode FROM restora_restaurants WHERE id=$1",[auth.restaurantId]);
+    const initialItemStatus=workflow.rows[0]?.prep_mode==="pre_prepared"?"ready":"pending";
     const result = await transaction(async (client) => {
       if (tableId) {
         // Serialize new orders for this table so two staff members cannot open
@@ -236,7 +238,7 @@ async function postHandler(request: NextRequest, path: string[]) {
         if(product.rows[0].expired)throw Object.assign(new Error(product.rows[0].name+" is past its expiry date and cannot be sold."),{status:409});
         const requestedQty=Math.max(1,Number(item.qty)||1);
         if(product.rows[0].track_stock&&Number(product.rows[0].stock_qty)-Number(product.rows[0].reserved_qty)<requestedQty)throw Object.assign(new Error(product.rows[0].name+" does not have enough available stock."),{status:409});
-        await client.query("INSERT INTO restora_order_items (order_id,product_id,name,price,qty,note,plate,status) VALUES ($1,$2,$3,$4,$5,$6,$7,'pending')", [order.rows[0].id,product.rows[0].id,product.rows[0].name,product.rows[0].price,requestedQty,String(item.note||""),Math.max(1,Number(item.plate)||1)]);
+        await client.query("INSERT INTO restora_order_items (order_id,product_id,name,price,qty,note,plate,status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)", [order.rows[0].id,product.rows[0].id,product.rows[0].name,product.rows[0].price,requestedQty,String(item.note||""),Math.max(1,Number(item.plate)||1),initialItemStatus]);
       }
       return order.rows[0];
     });
@@ -407,17 +409,21 @@ async function postHandler(request: NextRequest, path: string[]) {
     if (!allowed(auth,["owner","admin","manager"])) return fail("Not allowed.",403);
     const name=String(data.name||"").trim();
     const businessType=String(data.businessType||"");
+    const prepMode=String(data.prepMode||"made_to_order");
+    const kitchenOutput=String(data.kitchenOutput||"screen");
     const currency=String(data.currency||"");
     const taxRate=Number(data.taxRate);
     const serviceRate=Number(data.serviceRate);
     const lowStockThreshold=Number(data.lowStockThreshold);
     if(!name)return fail("Business name cannot be empty.");
     if(!["restaurant","pharmacy","retail","supermarket","other"].includes(businessType))return fail("Choose a valid business type.");
+    if(!["made_to_order","pre_prepared"].includes(prepMode))return fail("Choose a valid food preparation workflow.");
+    if(!["screen","printer"].includes(kitchenOutput))return fail("Choose a valid kitchen output.");
     if(!["NGN","USD","GBP","EUR"].includes(currency))return fail("Choose a supported currency.");
     if(auth.role!=="owner"){
-      const currentSettings=await query("SELECT business_type,has_tables,currency,tax_rate,service_rate FROM restora_restaurants WHERE id=$1",[auth.restaurantId]);
+      const currentSettings=await query("SELECT business_type,has_tables,prep_mode,kitchen_output,currency,tax_rate,service_rate FROM restora_restaurants WHERE id=$1",[auth.restaurantId]);
       const current=currentSettings.rows[0];
-      if(businessType!==current.business_type||currency!==current.currency||Number(taxRate)!==Number(current.tax_rate)||Number(serviceRate)!==Number(current.service_rate)||(businessType==="restaurant"&&data.hasTables!==current.has_tables))return fail("Only the Director can change business type, currency, tax or service charge, and table-service configuration.",403);
+      if(businessType!==current.business_type||currency!==current.currency||Number(taxRate)!==Number(current.tax_rate)||Number(serviceRate)!==Number(current.service_rate)||(businessType==="restaurant"&&data.hasTables!==current.has_tables)||prepMode!==current.prep_mode||kitchenOutput!==current.kitchen_output)return fail("Only the Director can change business type, currency, tax or service charge, and table-service configuration.",403);
     }
     if(currency!==String((await query("SELECT currency FROM restora_restaurants WHERE id=$1",[auth.restaurantId])).rows[0]?.currency||currency)){
       const payments=await query("SELECT id FROM restora_payments WHERE restaurant_id=$1 LIMIT 1",[auth.restaurantId]);
@@ -435,8 +441,8 @@ async function postHandler(request: NextRequest, path: string[]) {
       const activeTableOrders=await query("SELECT id FROM restora_orders WHERE restaurant_id=$1 AND table_id IS NOT NULL AND closed_at IS NULL LIMIT 1",[auth.restaurantId]);
       if(activeTableOrders.rowCount)return fail("Finish the open table orders before changing or disabling table service.",409);
     }
-    const r=await query("UPDATE restora_restaurants SET name=$2,phone=$3,address=$4,receipt_footer=$5,tax_rate=$6,service_rate=$7,currency=$8,business_type=$9,has_tables=$10,low_stock_threshold=$11 WHERE id=$1 RETURNING id,name,phone,address,currency,business_type,has_tables,low_stock_threshold,tax_rate,service_rate,receipt_footer",[auth.restaurantId,name,String(data.phone||""),String(data.address||""),String(data.receiptFooter||"Thank you. Please come again."),taxRate,serviceRate,currency,businessType,hasTables,lowStockThreshold]);
-    await audit(auth,"business_settings_updated","restaurant",auth.restaurantId,{businessType,currency,taxRate,serviceRate,hasTables,lowStockThreshold});
+    const r=await query("UPDATE restora_restaurants SET name=$2,phone=$3,address=$4,receipt_footer=$5,tax_rate=$6,service_rate=$7,currency=$8,business_type=$9,has_tables=$10,low_stock_threshold=$11,prep_mode=$12,kitchen_output=$13 WHERE id=$1 RETURNING id,name,phone,address,currency,business_type,has_tables,prep_mode,kitchen_output,low_stock_threshold,tax_rate,service_rate,receipt_footer",[auth.restaurantId,name,String(data.phone||""),String(data.address||""),String(data.receiptFooter||"Thank you. Please come again."),taxRate,serviceRate,currency,businessType,hasTables,lowStockThreshold,prepMode,kitchenOutput]);
+    await audit(auth,"business_settings_updated","restaurant",auth.restaurantId,{businessType,currency,taxRate,serviceRate,hasTables,lowStockThreshold,prepMode,kitchenOutput});
     return json({ok:true,restaurant:r.rows[0]});
   }
   return fail("Endpoint not found.",404);
