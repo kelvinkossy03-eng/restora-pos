@@ -15,6 +15,8 @@ const schema = [
   "CREATE INDEX IF NOT EXISTS restora_nfc_cards_user_idx ON restora_nfc_cards(restaurant_id,user_id) WHERE active=true",
   "ALTER TABLE restora_restaurants ADD COLUMN IF NOT EXISTS business_type text NOT NULL DEFAULT 'restaurant'",
   "ALTER TABLE restora_restaurants ADD COLUMN IF NOT EXISTS has_tables boolean NOT NULL DEFAULT true",
+  "ALTER TABLE restora_restaurants ADD COLUMN IF NOT EXISTS prep_mode text NOT NULL DEFAULT 'made_to_order' CHECK (prep_mode IN ('made_to_order','pre_prepared'))",
+  "ALTER TABLE restora_restaurants ADD COLUMN IF NOT EXISTS kitchen_output text NOT NULL DEFAULT 'screen' CHECK (kitchen_output IN ('screen','printer'))",
   "ALTER TABLE restora_restaurants ADD COLUMN IF NOT EXISTS low_stock_threshold numeric(12,2) NOT NULL DEFAULT 5",
   "DO $role_migration$ BEGIN ALTER TABLE restora_users DROP CONSTRAINT IF EXISTS restora_users_role_check; ALTER TABLE restora_users ADD CONSTRAINT restora_users_role_check CHECK (role IN ('owner','admin','manager','waiter','kitchen','cashier')); END $role_migration$",
 

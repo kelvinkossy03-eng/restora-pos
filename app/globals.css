@@ -1939,3 +1939,36 @@ html,body{background:#090d15;color:#f4f7fc}
  .nfc-staff-button{flex:1;min-height:42px}
  .team-member{gap:7px}
 }
+
+
+/* Explicit workspace logout action */
+.profile-btn.logout-action{min-height:36px;padding:0 12px;border:1px solid #3a4d63;border-radius:11px;background:#172438;color:#dceaff;font-weight:750;gap:8px}
+.profile-btn.logout-action:hover{background:#223752;border-color:#80b8f4;color:#fff}
+.profile-btn.logout-action svg{flex:none}
+@media(max-width:760px){.profile-btn.logout-action{min-width:40px;min-height:38px;padding:0 10px}.profile-btn.logout-action span{display:inline}}
+
+/* Keep the explicit logout action visible in the mobile header. */
+@media(max-width:760px){.top-actions .profile-btn.logout-action{display:flex!important;align-items:center;justify-content:center;flex:none;min-width:74px;min-height:38px;padding:0 10px}.top-actions .profile-btn.logout-action span{display:inline!important}}
+
+
+/* Multi-guest table ordering */
+.plate-picker{border:1px solid var(--line,rgba(255,255,255,.12));border-radius:14px;padding:12px;margin:12px 0;background:rgba(255,255,255,.025)}
+.plate-picker-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
+.plate-picker-head>div{display:grid;gap:3px}.plate-picker-head small{font-size:12px;opacity:.68}
+.plate-picker-head button{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line,rgba(255,255,255,.18));border-radius:9px;padding:8px 10px;background:rgba(255,255,255,.06);color:inherit;font-weight:650}
+.plate-picker-tabs{display:flex;gap:7px;overflow-x:auto;padding-bottom:2px}
+.plate-picker-tabs button{position:relative;white-space:nowrap;border:1px solid var(--line,rgba(255,255,255,.16));border-radius:999px;padding:8px 13px;background:transparent;color:inherit;font-size:12px;font-weight:650}
+.plate-picker-tabs button.active{background:rgba(52,211,153,.15);border-color:rgba(52,211,153,.65);color:var(--text,#fff)}
+.plate-picker-tabs button i{display:inline-block;width:5px;height:5px;border-radius:50%;background:#34d399;margin-left:6px;vertical-align:middle}
+
+
+/* Keep guest selection directly above the menu so each item is assigned intentionally. */
+.plate-current-indicator{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0 0;padding:11px 13px;border:1px solid #42618a;border-radius:12px;background:#172941}
+.plate-current-indicator>span{font-size:9px;font-weight:850;letter-spacing:.12em;color:#9db6d6}
+.plate-current-indicator>b{font-size:13px;color:#dceaff}
+.plate-current-indicator>small{width:100%;font-size:10px;color:#9eafc5}
+.order-fields+.plate-current-indicator+.plate-picker{margin-top:8px}
+.plate-picker{margin:8px 0 14px}
+.plate-picker-tabs button.active{background:#294a72;border-color:#83baff;color:#f2f7ff;box-shadow:0 0 0 2px #83baff20}
+.plate-picker-head button{min-height:38px;color:#e3efff;border-color:#47678d;background:#1a2c43}
+@media(max-width:760px){.plate-current-indicator{padding:10px 11px}.plate-current-indicator>small{font-size:9px}}
