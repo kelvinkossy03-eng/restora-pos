@@ -1946,3 +1946,6 @@ html,body{background:#090d15;color:#f4f7fc}
 .profile-btn.logout-action:hover{background:#223752;border-color:#80b8f4;color:#fff}
 .profile-btn.logout-action svg{flex:none}
 @media(max-width:760px){.profile-btn.logout-action{min-width:40px;min-height:38px;padding:0 10px}.profile-btn.logout-action span{display:inline}}
+
+/* Keep the explicit logout action visible in the mobile header. */
+@media(max-width:760px){.top-actions .profile-btn.logout-action{display:flex!important;align-items:center;justify-content:center;flex:none;min-width:74px;min-height:38px;padding:0 10px}.top-actions .profile-btn.logout-action span{display:inline!important}}
