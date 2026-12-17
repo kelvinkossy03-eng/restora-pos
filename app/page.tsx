@@ -18,6 +18,7 @@ const money = (value:number|string|undefined,currency="NGN") => { try{return new
 const dateTime = (value?:string) => value ? new Date(value).toLocaleTimeString("en-NG",{hour:"2-digit",minute:"2-digit"}) : "";
 const statusTone = (status:string) => status==="ready"?"ready":status==="cooking"?"cooking":status==="served"?"served":"pending";
 const ageLabel = (value?:string) => { if(!value)return "Just now"; const mins=Math.max(0,Math.floor((Date.now()-new Date(value).getTime())/60000)); return mins<1?"Just now":mins<60?`${mins} min ago`:`${Math.floor(mins/60)}h ${mins%60}m`; };
+const escapeHtml=(v:unknown)=>String(v??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll("\"","&quot;").replaceAll("'","&#39;");
 
 async function api(path:string, options:RequestInit={}) {
   const response = await fetch("/api/"+path,{...options,headers:{"Content-Type":"application/json",...(options.headers||{})},cache:"no-store"});
@@ -51,7 +52,7 @@ export default function Home(){
   const [queryText,setQueryText]=useState("");
   const [category,setCategory]=useState("all");
   const [selectedTable,setSelectedTable]=useState<string|null>(null);
-  const [cart,setCart]=useState<Array<{productId:string;name:string;price:number;qty:number;note:string;plate:number}>>([]);
+  const [cart,setCart]=useState<Array<{productId:string;name:string;price:number;qty:number;note:string;plate:number;station:string}>>([]);
   const [orderType,setOrderType]=useState("dine_in");
   const [customer,setCustomer]=useState("");
   const [orderNote,setOrderNote]=useState("");
@@ -68,7 +69,7 @@ export default function Home(){
   const [tableForm,setTableForm]=useState({label:"",section:"Main floor",seats:"4"});
   const [editingTableId,setEditingTableId]=useState<string|null>(null);
   const [editingStaffId,setEditingStaffId]=useState<string|null>(null);
-  const [settingsForm,setSettingsForm]=useState({name:"",phone:"",address:"",receiptFooter:"",taxRate:"0",serviceRate:"0",currency:"NGN",businessType:"restaurant",hasTables:false,lowStockThreshold:"5"});
+  const [settingsForm,setSettingsForm]=useState({name:"",phone:"",address:"",receiptFooter:"",taxRate:"0",serviceRate:"0",currency:"NGN",businessType:"restaurant",hasTables:false,lowStockThreshold:"5",prepMode:"made_to_order",kitchenOutput:"screen"});
   const [stockForm,setStockForm]=useState({productId:"",quantity:"",costPrice:"",supplier:"",reason:"Stock received"});
   const [newStaff,setNewStaff]=useState({name:"",username:"",role:"cashier",pin:""});
   const [setup,setSetup]=useState({restaurantName:"",businessType:"restaurant",hasTables:false,ownerName:"",username:"",password:"",email:"",phone:"",address:""});
@@ -232,7 +233,7 @@ export default function Home(){
     setCart(items=>{
       const found=items.find(i=>i.productId===product.id);
       if(found)return items.map(i=>i.productId===product.id?{...i,qty:i.qty+1}:i);
-      return [...items,{productId:product.id,name:product.name,price:Number(product.price),qty:1,note:"",plate:1}];
+      return [...items,{productId:product.id,name:product.name,price:Number(product.price),qty:1,note:"",plate:1,station:product.station||"Kitchen"}];
     });
   };
   const changeQty=(productId:string,delta:number)=>{
@@ -240,11 +241,13 @@ export default function Home(){
   };
   const sendOrder=async()=>{
     if(!cart.length)return;
+    const ticketItems=[...cart];
+    const printWindow=isRestaurant&&restaurant.kitchen_output==="printer"?window.open("","_blank","width=420,height=700"):null;
     setBusy(true);
     try{
       const payload={tableId:selectedTable,orderType,customerName:customer,note:orderNote,items:cart.map(i=>({productId:i.productId,qty:i.qty,plate:i.plate,note:i.note}))};
       const r=editingOrderId?await api("orders/"+editingOrderId+"/items",{method:"POST",body:JSON.stringify({items:payload.items,note:orderNote})}):await api("orders",{method:"POST",body:JSON.stringify(payload)});
-      setModal(null);setCart([]);setEditingOrderId(null);setActiveOrder(null);await refresh();notify(isRestaurant?(editingOrderId?"Items added to the order.":"Order sent to kitchen."):(editingOrderId?"Items added to the sale.":"Sale saved. Ready for checkout."));if(!isRestaurant)setTab("cashier");
+      setModal(null);setCart([]);setEditingOrderId(null);setActiveOrder(null);await refresh();if(printWindow){const stations=Array.from(new Set(ticketItems.map(i=>i.station||"Kitchen")));printWindow.document.write(`<!doctype html><html><head><title>Kitchen ticket</title><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{font:14px Arial,sans-serif;color:#111;margin:16px}h1{font-size:20px;margin:0 0 4px}.muted{color:#555;font-size:12px}.group{border-top:1px dashed #777;margin-top:14px;padding-top:8px}.group h2{font-size:16px;margin:0 0 8px;text-transform:uppercase}.item{display:flex;justify-content:space-between;gap:10px;margin:8px 0;font-size:15px}.note{font-size:12px;color:#333;margin:2px 0 8px}.footer{border-top:1px dashed #777;margin-top:16px;padding-top:8px;font-size:11px}@media print{body{margin:0}}</style></head><body><h1>${escapeHtml(restaurant.name||"Kitchen ticket")}</h1><div class="muted">${escapeHtml(selectedTable?tables.find(t=>t.id===selectedTable)?.label||"Table":"Takeaway")} · ${escapeHtml(orderType.replace("_"," "))}</div><div class="muted">${new Date().toLocaleString("en-NG")}</div>${orderNote?`<p><b>Order note:</b> ${escapeHtml(orderNote)}</p>`:""}${stations.map(station=>`<section class="group"><h2>${escapeHtml(station)}</h2>${ticketItems.filter(i=>(i.station||"Kitchen")===station).map(i=>`<div class="item"><b>${Number(i.qty)} × ${escapeHtml(i.name)}</b><span>${i.plate>1?escapeHtml(i.plate+" plates"):""}</span></div>${i.note?`<div class="note">${escapeHtml(i.note)}</div>`:""}`).join("")}</section>`).join("")}<div class="footer">Kitchen ticket · Confirm preparation before serving.</div><script>window.onload=()=>{window.print();window.onafterprint=()=>window.close()}</script></body></html>`);printWindow.document.close();}else if(isRestaurant&&restaurant.kitchen_output==="printer"){notify("Order saved. Allow pop-ups to print the kitchen ticket.");}notify(isRestaurant?(editingOrderId?"Items added to the order.":"Order sent to kitchen."):(editingOrderId?"Items added to the sale.":"Sale saved. Ready for checkout."));if(!isRestaurant)setTab("cashier");
     }catch(e){setError(e instanceof Error?e.message:"Could not send order.");}
     finally{setBusy(false)}
   };
@@ -340,7 +343,7 @@ export default function Home(){
     catch(e){setError(e instanceof Error?e.message:"Could not remove table.");}
   };
   const openSettings=()=>{
-    setSettingsForm({name:restaurant.name||"",phone:restaurant.phone||"",address:restaurant.address||"",receiptFooter:restaurant.receipt_footer||"",taxRate:String(restaurant.tax_rate||0),serviceRate:String(restaurant.service_rate||0),currency:restaurant.currency||"NGN",businessType:businessType,hasTables:!!restaurant.has_tables,lowStockThreshold:String(restaurant.low_stock_threshold??5)});
+    setSettingsForm({name:restaurant.name||"",phone:restaurant.phone||"",address:restaurant.address||"",receiptFooter:restaurant.receipt_footer||"",taxRate:String(restaurant.tax_rate||0),serviceRate:String(restaurant.service_rate||0),currency:restaurant.currency||"NGN",businessType:businessType,hasTables:!!restaurant.has_tables,lowStockThreshold:String(restaurant.low_stock_threshold??5),prepMode:restaurant.prep_mode||"made_to_order",kitchenOutput:restaurant.kitchen_output||"screen"});
     setModal("settings");
   };
   const saveSettings=async()=>{
