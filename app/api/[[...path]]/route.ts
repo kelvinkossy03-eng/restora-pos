@@ -161,6 +161,44 @@ async function postHandler(request: NextRequest, path: string[]) {
     const token = await issueSession(result);
     return json({ ok: true, user: result }, 201, { "Set-Cookie": sessionCookie(token) });
   }
+  if (endpoint === "auth/forgot-password") {
+    const email=String(data.email||"").trim().toLowerCase();
+    if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email))return fail("Enter the email address registered to your Director account.");
+    const apiKey=process.env.RESEND_API_KEY;
+    const from=process.env.RESEND_FROM_EMAIL;
+    // Keep the response generic whether or not an account exists.
+    const user=await query("SELECT id,name,email FROM restora_users WHERE lower(email)=lower($1) AND role='owner' AND active=true LIMIT 1",[email]);
+    if(user.rowCount){
+      if(!apiKey||!from){console.error("Password reset email is not configured: set RESEND_API_KEY and RESEND_FROM_EMAIL.");return fail("Password recovery email is not configured yet. Please contact the system administrator.",503);}
+      const rawToken=randomBytes(32).toString("hex");
+      const tokenHash=createHash("sha256").update(rawToken).digest("hex");
+      await query("CREATE TABLE IF NOT EXISTS restora_password_resets (id bigserial PRIMARY KEY,user_id uuid NOT NULL REFERENCES restora_users(id) ON DELETE CASCADE,token_hash text NOT NULL UNIQUE,expires_at timestamptz NOT NULL,used_at timestamptz,created_at timestamptz NOT NULL DEFAULT now())");
+      await query("UPDATE restora_password_resets SET used_at=now() WHERE user_id=$1 AND used_at IS NULL",[user.rows[0].id]);
+      await query("INSERT INTO restora_password_resets(user_id,token_hash,expires_at) VALUES($1,$2,now()+interval '15 minutes')",[user.rows[0].id,tokenHash]);
+      const resetUrl=new URL("/",request.url);resetUrl.searchParams.set("reset",rawToken);
+      const emailResponse=await fetch("https://api.resend.com/emails",{method:"POST",headers:{"Authorization":"Bearer "+apiKey,"Content-Type":"application/json"},body:JSON.stringify({from,to:[email],subject:"Reset your Restora Director password",html:`<div style="font-family:Arial,sans-serif;background:#07100a;color:#f4f8f5;padding:32px;border-radius:16px"><h1>Reset your Restora password</h1><p>Hello ${String(user.rows[0].name||"there").replace(/[&<>"]/g,"")},</p><p>We received a request to reset the password for your Restora Director account.</p><p><a href="${resetUrl.toString()}" style="display:inline-block;background:#65e49a;color:#07150c;text-decoration:none;padding:14px 22px;border-radius:10px;font-weight:bold">Create a new password</a></p><p>This link expires in 15 minutes and can only be used once. If you did not request this, you can ignore this email.</p></div>`})});
+      if(!emailResponse.ok){const detail=await emailResponse.text();console.error("Restora reset email delivery failed",detail);return fail("We couldn't send the recovery email. Please try again later or contact support.",502);}
+    }
+    return json({ok:true,message:"If a Director account exists for that email, a password reset link has been sent."});
+  }
+  if (endpoint === "auth/reset-password") {
+    const token=String(data.token||"");
+    const password=String(data.password||"");
+    if(!/^[a-f0-9]{64}$/.test(token))return fail("This password reset link is invalid or expired.");
+    if(password.length<8)return fail("Your new password must be at least 8 characters.");
+    await query("CREATE TABLE IF NOT EXISTS restora_password_resets (id bigserial PRIMARY KEY,user_id uuid NOT NULL REFERENCES restora_users(id) ON DELETE CASCADE,token_hash text NOT NULL UNIQUE,expires_at timestamptz NOT NULL,used_at timestamptz,created_at timestamptz NOT NULL DEFAULT now())");
+    const tokenHash=createHash("sha256").update(token).digest("hex");
+    const passwordHash=await hashSecret(password);
+    const changed=await transaction(async(client)=>{
+      const reset=await client.query("SELECT id,user_id FROM restora_password_resets WHERE token_hash=$1 AND used_at IS NULL AND expires_at>now() FOR UPDATE",[tokenHash]);
+      if(!reset.rowCount)return false;
+      await client.query("UPDATE restora_users SET password_hash=$1 WHERE id=$2 AND active=true",[passwordHash,reset.rows[0].user_id]);
+      await client.query("UPDATE restora_password_resets SET used_at=now() WHERE user_id=$1 AND used_at IS NULL",[reset.rows[0].user_id]);
+      return true;
+    });
+    if(!changed)return fail("This password reset link is invalid, expired or already used.",400);
+    return json({ok:true,message:"Your password has been updated. You can now sign in."});
+  }
   if (endpoint === "auth/login") {
     await initSchema();
     const username = String(data.username || "").trim().toLowerCase();
