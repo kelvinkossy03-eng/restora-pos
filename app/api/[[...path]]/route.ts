@@ -335,9 +335,10 @@ async function postHandler(request: NextRequest, path: string[]) {
       const result=await transaction(async(client)=>{
         const prior=await client.query("SELECT id FROM restora_stock_movements WHERE id=$1 AND restaurant_id=$2",[operationId,auth.restaurantId]);
         if(prior.rowCount)return {alreadySynced:true};
-        const current=await client.query("SELECT id,stock_qty FROM restora_products WHERE id=$1 AND restaurant_id=$2 AND available=true FOR UPDATE",[productId,auth.restaurantId]);
+        const current=await client.query("SELECT p.id,p.stock_qty,COALESCE((SELECT sum(i.qty) FROM restora_order_items i JOIN restora_orders o ON o.id=i.order_id WHERE i.product_id=p.id AND o.restaurant_id=$2 AND o.closed_at IS NULL AND i.paid=false),0) AS reserved_qty FROM restora_products p WHERE p.id=$1 AND p.restaurant_id=$2 AND p.available=true FOR UPDATE OF p",[productId,auth.restaurantId]);
         if(!current.rowCount)throw Object.assign(new Error("Product not found or archived."),{status:404});
         if(Number(current.rows[0].stock_qty)+quantity<0)throw Object.assign(new Error("Stock cannot be reduced below zero."),{status:400});
+        if(Number(current.rows[0].stock_qty)+quantity<Number(current.rows[0].reserved_qty))throw Object.assign(new Error("This stock is already reserved by open orders."),{status:409});
         const updated=await client.query("UPDATE restora_products SET track_stock=true,stock_qty=stock_qty+$3,cost_price=COALESCE($4,cost_price) WHERE id=$1 AND restaurant_id=$2 RETURNING id,stock_qty,cost_price",[productId,auth.restaurantId,quantity,costPrice]);
         await client.query("INSERT INTO restora_stock_movements (id,restaurant_id,product_id,user_id,movement_type,quantity,reason,reference) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",[
           operationId,auth.restaurantId,productId,auth.id,quantity>0?"purchase":"adjustment",quantity,
