@@ -2358,3 +2358,9 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
   .nfc-login-button{min-height:61px!important}
   .entry-login>label{margin-bottom:10px!important}
 }
+
+.entry-recovery-link,.entry-recovery-back{display:inline-flex;align-items:center;gap:7px;min-height:36px;padding:0 2px;border:0;background:transparent;color:#8deab0;font-size:11px;font-weight:800;cursor:pointer}
+.entry-recovery-link{justify-content:flex-end;width:100%;margin-top:-7px;margin-bottom:8px}
+.entry-recovery-back{margin:0 0 16px}
+.entry-recovery-title{margin:4px 0 8px;font-size:25px;letter-spacing:-.05em;color:#f4f8f5}
+.success-line{padding:11px 12px;border:1px solid #315d40;border-radius:12px;background:#14291b;color:#baf3c9;font-size:11px;line-height:1.5}
