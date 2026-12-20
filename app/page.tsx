@@ -641,6 +641,8 @@ export default function Home(){
       const product=products.find(item=>item.id===stockForm.productId);
       if(!product||!Number.isFinite(quantity)||quantity===0)throw new Error("Choose a product and enter a non-zero stock quantity.");
       if(Number(product.stock_qty)+quantity<0)throw new Error("This adjustment would reduce stock below zero.");
+      const reserved=(data?.orders||[]).reduce((total:number,order:Order)=>total+order.items.filter(item=>item.productId===product.id&&!item.paid).reduce((sum:number,item)=>sum+Number(item.qty),0),0);
+      if(Number(product.stock_qty)+quantity<reserved)throw new Error("This stock is already reserved by open orders.");
       const payload={productId:stockForm.productId,quantity,costPrice:stockForm.costPrice===""?null:Number(stockForm.costPrice),supplier:stockForm.supplier,reason:stockForm.reason};
       const operationId=crypto.randomUUID();
       let savedLocally=false;
