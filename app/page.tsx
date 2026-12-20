@@ -244,7 +244,7 @@ export default function Home(){
   },[session,refresh,loadBootstrap]);
   useEffect(()=>{
     if(!session||!data)return;
-    saveOfflineWorkspace(session,data).catch(()=>{});
+    saveOfflineWorkspace({id:String(session.id),name:String(session.name||""),role:String(session.role||"")},data).catch(()=>{});
     if(connectionStatus==="connected"){
       try{localStorage.setItem(OFFLINE_CACHE_KEY,JSON.stringify({session,data,savedAt:Date.now()}))}catch{}
     }
