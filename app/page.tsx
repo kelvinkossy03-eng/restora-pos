@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { enqueueOfflineOperation, readOfflineQueue, readOfflineWorkspace, removeOfflineOperation, saveOfflineWorkspace, type OfflineOperation } from "@/lib/offline";
+import { clearOfflineWorkspace, enqueueOfflineOperation, readOfflineQueue, readOfflineWorkspace, removeOfflineOperation, saveOfflineWorkspace, type OfflineOperation } from "@/lib/offline";
 import {
   Activity, AlertTriangle, ArrowDownRight, ArrowLeft, ArrowRight, BarChart3, Bell, Calculator, Check, ChefHat,
   ChevronDown, CircleDollarSign, Clock3, Coffee, CreditCard, LayoutDashboard,
@@ -143,6 +143,42 @@ export default function Home(){
       setConfigured(true);setNeedsSetup(false);setSession(saved.session);setData(saved.data);
       setTab(saved.session.role==="kitchen"?"kitchen":"pos");setConnectionStatus("offline");
       const queued=await readOfflineQueue();setPendingSyncCount(queued.length);
+      if(queued.length){
+        const restoredData=JSON.parse(JSON.stringify(saved.data));
+        for(const operation of queued){
+          const p=operation.payload||{};
+          if(operation.kind==="order_create"){
+            if(!(restoredData.orders||[]).some((order:any)=>order.id===p.orderId)){
+              restoredData.orders=[{
+                id:p.orderId,table_id:p.tableId||null,table_label:p.tableId?String((restoredData.tables||[]).find((table:any)=>table.id===p.tableId)?.label||"Table"):null,
+                order_type:p.orderType||"takeaway",customer_name:p.customerName||"",note:p.note||"",
+                created_at:new Date(operation.createdAt).toISOString(),updated_at:new Date(operation.createdAt).toISOString(),
+                items:(p.items||[]).map((item:any)=>({...item,paid:false,status:restoredData.restaurant?.prep_mode==="pre_prepared"?"ready":"pending"}))
+              },...(restoredData.orders||[])];
+            }
+          }else if(operation.kind==="order_add_items"){
+            restoredData.orders=(restoredData.orders||[]).map((order:any)=>order.id===p.orderId?{
+              ...order,items:[...order.items,...(p.items||[]).filter((item:any)=>!order.items.some((existing:any)=>existing.id===item.id))]
+            }:order);
+          }else if(operation.kind==="item_status"){
+            restoredData.orders=(restoredData.orders||[]).map((order:any)=>({...order,items:order.items.map((item:any)=>item.id===p.itemId?{...item,status:p.status}:item)}));
+          }else if(operation.kind==="payment_create"){
+            const order=(restoredData.orders||[]).find((item:any)=>item.id===p.orderId);
+            const pendingItems=(order?.items||[]).filter((item:any)=>p.itemIds?.includes(item.id)&&!item.paid);
+            if(order&&pendingItems.length){
+              order.items=order.items.map((item:any)=>p.itemIds?.includes(item.id)?{...item,paid:true}:item);
+              for(const item of pendingItems){
+                if(!item.productId)continue;
+                const product=(restoredData.products||[]).find((row:any)=>row.id===item.productId);
+                if(product?.track_stock)product.stock_qty=Math.max(0,Number(product.stock_qty)-Number(item.qty));
+              }
+              const summary=p.paymentSummary||{};
+              restoredData.sales={...(restoredData.sales||{}),total:Number(restoredData.sales?.total||0)+Number(summary.due||0),count:Number(restoredData.sales?.count||0)+1};
+            }
+          }
+        }
+        setData(restoredData);
+      }
       setError(queued.length
         ? "Offline mode: your saved workspace is ready. "+queued.length+" transaction(s) are waiting to sync."
         : "Offline mode: showing the latest saved workspace. New orders and cash payments can be saved on this device.");
@@ -483,7 +519,6 @@ export default function Home(){
           payment=result.payment;
         }catch(e){
           if(!isNetworkFailure(e))throw e;
-          if(payload.transfer>0||payload.pos>0)throw new Error("Connection dropped before the electronic payment could be confirmed. Check the transaction with your provider before trying again.");
           await queueOfflineAction("payment_create",payload,operationId);savedLocally=true;setConnectionStatus("offline");
         }
       }
