@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { clearOfflineWorkspace, enqueueOfflineOperation, readOfflineQueue, readOfflineWorkspace, removeOfflineOperation, saveOfflineWorkspace, type OfflineOperation } from "@/lib/offline";
+import { clearOfflineWorkspace, enqueueOfflineOperation, readOfflineQueue, readOfflineWorkspace, removeOfflineOperation, requestOfflineBackgroundSync, saveOfflineWorkspace, type OfflineOperation } from "@/lib/offline";
 import {
   Activity, AlertTriangle, ArrowDownRight, ArrowLeft, ArrowRight, BarChart3, Bell, Calculator, Check, ChefHat,
   ChevronDown, CircleDollarSign, Clock3, Coffee, CreditCard, LayoutDashboard,
@@ -126,6 +126,7 @@ export default function Home(){
     const queuedBefore=await readOfflineQueue();
     const operation:OfflineOperation={id:operationId,kind,payload,createdAt:Math.max(Date.now(),(queuedBefore[queuedBefore.length-1]?.createdAt||0)+1)};
     await enqueueOfflineOperation(operation);
+    requestOfflineBackgroundSync().catch(()=>{});
     const queued=await readOfflineQueue();
     setPendingSyncCount(queued.length);
     return operation;
