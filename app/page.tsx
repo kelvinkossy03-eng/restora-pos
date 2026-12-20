@@ -100,7 +100,7 @@ export default function Home(){
       const raw=localStorage.getItem(OFFLINE_CACHE_KEY);
       if(!raw)return false;
       const saved=JSON.parse(raw);
-      if(!saved?.session||!saved?.data)return false;
+      if(!saved?.session||!saved?.data||!saved?.savedAt||Date.now()-saved.savedAt>24*60*60*1000)return false;
       setConfigured(true);setNeedsSetup(false);setSession(saved.session);setData(saved.data);
       setTab(saved.session.role==="kitchen"?"kitchen":"pos");setConnectionStatus("offline");
       setError("Offline mode: showing the last saved workspace. New sales and payments need a connection.");
@@ -210,7 +210,7 @@ export default function Home(){
   useEffect(()=>{if(session&&!currentTabAllowed)setTab(firstAvailableTab)},[session,currentTabAllowed,firstAvailableTab]);
 
   const notify=(message:string)=>setNotice(message);
-  const logout=async()=>{try{await api("auth/logout",{method:"POST",body:"{}"})}catch{}setSession(null);setData(null);setTab("pos");setCart([]);};
+  const logout=async()=>{try{await api("auth/logout",{method:"POST",body:"{}"})}catch{}try{localStorage.removeItem(OFFLINE_CACHE_KEY)}catch{}setSession(null);setData(null);setTab("pos");setCart([]);};
   const installRestora=async()=>{if(!installPrompt)return;try{await installPrompt.prompt();const choice=await installPrompt.userChoice;if(choice.outcome==="accepted")setInstallPrompt(null)}catch{setError("Restora could not open the install prompt. Use your browser menu to install the app.")}};
   const finishSignIn=async(r:AnyRow)=>{
     const fresh=await api("snapshot");setSession(fresh.user||r.user);setData(fresh);setTab((fresh.user||r.user).role==="kitchen"?"kitchen":"pos");setConnectionStatus("connected");setNfcListening(false);setNfcMessage("");notify("Welcome back, "+(r.user?.name||"team member"));
