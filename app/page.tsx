@@ -94,28 +94,59 @@ export default function Home(){
   const [tableSearch,setTableSearch]=useState("");
   const [billSearch,setBillSearch]=useState("");
 
+  const OFFLINE_CACHE_KEY="restora-offline-workspace-v1";
+  const loadOfflineWorkspace=()=>{
+    try{
+      const raw=localStorage.getItem(OFFLINE_CACHE_KEY);
+      if(!raw)return false;
+      const saved=JSON.parse(raw);
+      if(!saved?.session||!saved?.data)return false;
+      setConfigured(true);setNeedsSetup(false);setSession(saved.session);setData(saved.data);
+      setTab(saved.session.role==="kitchen"?"kitchen":"pos");setConnectionStatus("offline");
+      setError("Offline mode: showing the last saved workspace. New sales and payments need a connection.");
+      return true;
+    }catch{return false}
+  };
   const loadBootstrap=useCallback(async()=>{
     try{
       const [boot,me]=await Promise.all([api("bootstrap"),api("me")]);
       setConfigured(true);setNeedsSetup(!!boot.needsSetup);setSession(me.user||null);setTab(me.user?.role==="kitchen"?"kitchen":"pos");setConnectionStatus("connected");
-      if(me.user) setData(await api("snapshot"));
-      else setData(null);
+      if(me.user){
+        const fresh=await api("snapshot");setData(fresh);
+        try{localStorage.setItem(OFFLINE_CACHE_KEY,JSON.stringify({session:fresh.user||me.user,data:fresh,savedAt:Date.now()}))}catch{}
+      }else{setData(null);try{localStorage.removeItem(OFFLINE_CACHE_KEY)}catch{}}
       setError("");
     }catch(e){
-      setConfigured(false);
-      setConnectionStatus("offline");
-      setData(null);
-      setError(e instanceof Error?e.message:"Unable to connect.");
+      const restored=loadOfflineWorkspace();
+      if(!restored){setConfigured(false);setConnectionStatus("offline");setData(null);setError(e instanceof Error?e.message:"Unable to connect.");}
     }finally{setLoading(false)}
   },[]);
 
   const refresh=useCallback(async()=>{
     if(!session)return;
-    try{const fresh=await api("snapshot");setData(fresh);if(fresh.user)setSession(fresh.user);setConnectionStatus("connected");setError("")}
-    catch(e){const message=e instanceof Error?e.message:"Unable to refresh.";setError(message);if(message.toLowerCase().includes("access has been disabled")||message.toLowerCase().includes("sign in to continue")){setConnectionStatus("connected");setSession(null);setData(null);setTab("pos");}else setConnectionStatus("offline");}
+    try{
+      const fresh=await api("snapshot");setData(fresh);if(fresh.user)setSession(fresh.user);
+      setConnectionStatus("connected");setError("");
+      try{localStorage.setItem(OFFLINE_CACHE_KEY,JSON.stringify({session:fresh.user||session,data:fresh,savedAt:Date.now()}))}catch{}
+    }catch(e){
+      const message=e instanceof Error?e.message:"Unable to refresh.";
+      if(message.toLowerCase().includes("access has been disabled")||message.toLowerCase().includes("sign in to continue")){setConnectionStatus("connected");setSession(null);setData(null);setTab("pos");try{localStorage.removeItem(OFFLINE_CACHE_KEY)}catch{}}
+      else{setConnectionStatus("offline");setError("Offline mode: showing saved data. Connect to sync changes.");}
+    }
   },[session]);
 
   useEffect(()=>{loadBootstrap();if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js").catch(()=>{});},[loadBootstrap]);
+  useEffect(()=>{
+    const online=()=>{if(session)refresh();else loadBootstrap()};
+    const offline=()=>{setConnectionStatus("offline");setError("Offline mode: only previously saved workspace data is available.")};
+    window.addEventListener("online",online);window.addEventListener("offline",offline);
+    return()=>{window.removeEventListener("online",online);window.removeEventListener("offline",offline)};
+  },[session,refresh,loadBootstrap]);
+  useEffect(()=>{
+    if(!session||!data||connectionStatus!=="connected")return;
+    try{localStorage.setItem(OFFLINE_CACHE_KEY,JSON.stringify({session,data,savedAt:Date.now()}))}catch{}
+  },[session,data,connectionStatus]);
+
   useEffect(()=>{const params=new URLSearchParams(window.location.search);const token=params.get("reset");if(token){setResetToken(token);setRecoveryMode("reset");setRecoveryMessage("");}},[]);
   useEffect(()=>{const capture=(event:Event)=>{event.preventDefault();setInstallPrompt(event as InstallPromptEvent)};const installed=()=>setInstallPrompt(null);window.addEventListener("beforeinstallprompt",capture);window.addEventListener("appinstalled",installed);return()=>{window.removeEventListener("beforeinstallprompt",capture);window.removeEventListener("appinstalled",installed)}},[]);
   useEffect(()=>{const tap=(event:PointerEvent)=>{const target=event.target as HTMLElement|null;if(target?.closest("button,a,[role=button]")&&"vibrate" in navigator)navigator.vibrate?.(7)};document.addEventListener("pointerdown",tap,{passive:true});return()=>document.removeEventListener("pointerdown",tap)},[]);
