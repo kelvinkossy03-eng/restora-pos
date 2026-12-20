@@ -222,6 +222,124 @@ async function postHandler(request: NextRequest, path: string[]) {
   if (endpoint === "auth/logout") return json({ ok: true }, 200, { "Set-Cookie": sessionCookie("",true) });
 
   const auth = await requireAuth(request);
+  if (endpoint === "offline-sync") {
+    const operation=data.operation||{};
+    const operationId=String(operation.id||"");
+    const kind=String(operation.kind||"");
+    const payload=operation.payload||{};
+    const uuidPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    if(!uuidPattern.test(operationId))return fail("Offline action has an invalid identifier.");
+    if(kind==="order_create"||kind==="order_add_items"){
+      if(!allowed(auth,["owner","admin","manager","waiter","cashier"]))return fail("Not allowed.",403);
+      const orderId=String(payload.orderId||"");
+      const items=Array.isArray(payload.items)?payload.items:[];
+      if(!uuidPattern.test(orderId)||!items.length||items.length>100)return fail("The offline order is incomplete or invalid.");
+      for(const item of items){if(!uuidPattern.test(String(item.id||""))||!uuidPattern.test(String(item.productId||""))||!Number.isFinite(Number(item.qty))||Number(item.qty)<=0)return fail("An offline order item is invalid.");}
+      const orderType=String(payload.orderType||"takeaway");
+      const tableId=payload.tableId?String(payload.tableId):null;
+      if(kind==="order_create"&&(!["dine_in","takeaway","delivery"].includes(orderType)||(orderType==="dine_in"&&!tableId)||(tableId&&!uuidPattern.test(tableId))))return fail("The offline order type or table is invalid.");
+      if(kind==="order_add_items"&&tableId)return fail("Additional offline items cannot change the order table.");
+      const workflow=await query("SELECT prep_mode,business_type,has_tables FROM restora_restaurants WHERE id=$1",[auth.restaurantId]);
+      if(!workflow.rowCount)return fail("Business workspace not found.",404);
+      if(kind==="order_create"&&tableId&&(workflow.rows[0].business_type!=="restaurant"||!workflow.rows[0].has_tables))return fail("Table service is not enabled for this workspace.",400);
+      const initialItemStatus=workflow.rows[0].prep_mode==="pre_prepared"?"ready":"pending";
+      const result=await transaction(async(client)=>{
+        let order=await client.query("SELECT id FROM restora_orders WHERE id=$1 AND restaurant_id=$2 FOR UPDATE",[orderId,auth.restaurantId]);
+        if(kind==="order_create"&&!order.rowCount){
+          if(tableId){
+            const locked=await client.query("SELECT id FROM restora_tables WHERE id=$1 AND restaurant_id=$2 AND active=true FOR UPDATE",[tableId,auth.restaurantId]);
+            if(!locked.rowCount)throw Object.assign(new Error("That table is no longer active. Refresh after reconnecting."),{status:409});
+            const existing=await client.query("SELECT id FROM restora_orders WHERE restaurant_id=$1 AND table_id=$2 AND closed_at IS NULL LIMIT 1 FOR UPDATE",[auth.restaurantId,tableId]);
+            if(existing.rowCount)throw Object.assign(new Error("That table already has an open order. Sync the other device before continuing."),{status:409});
+          }
+          await client.query("INSERT INTO restora_orders (id,restaurant_id,table_id,order_type,customer_name,note,created_by) VALUES ($1,$2,$3,$4,$5,$6,$7)",[orderId,auth.restaurantId,tableId,orderType,String(payload.customerName||""),String(payload.note||""),auth.id]);
+          order={rowCount:1,rows:[{id:orderId}]} as any;
+        }
+        if(!order.rowCount)throw Object.assign(new Error("The order to update could not be found. Sync the first offline order before adding items."),{status:404});
+        const open=await client.query("SELECT id FROM restora_orders WHERE id=$1 AND restaurant_id=$2 AND closed_at IS NULL",[orderId,auth.restaurantId]);
+        if(!open.rowCount)throw Object.assign(new Error("This order has already been closed."),{status:409});
+        for(const item of items){
+          const prior=await client.query("SELECT id FROM restora_order_items WHERE id=$1 AND order_id=$2",[item.id,orderId]);
+          if(prior.rowCount)continue;
+          const collision=await client.query("SELECT id FROM restora_order_items WHERE id=$1",[item.id]);
+          if(collision.rowCount)throw Object.assign(new Error("An offline item identifier is already in use."),{status:409});
+          const product=await client.query("SELECT p.id,p.name,p.price,p.available,p.track_stock,p.stock_qty,p.expires_on,(p.expires_on IS NOT NULL AND p.expires_on < (now() AT TIME ZONE 'Africa/Lagos')::date) AS expired,COALESCE((SELECT sum(i.qty) FROM restora_order_items i JOIN restora_orders o ON o.id=i.order_id WHERE i.product_id=p.id AND o.restaurant_id=$2 AND o.closed_at IS NULL AND i.paid=false),0) AS reserved_qty FROM restora_products p WHERE p.id=$1 AND p.restaurant_id=$2 FOR UPDATE OF p",[item.productId,auth.restaurantId]);
+          if(!product.rowCount||!product.rows[0].available)throw Object.assign(new Error("A menu item is no longer available: "+String(item.name||"item")),{status:409});
+          if(product.rows[0].expired)throw Object.assign(new Error(String(product.rows[0].name)+" is past its expiry date and cannot be sold."),{status:409});
+          const quantity=Number(item.qty);
+          if(product.rows[0].track_stock&&Number(product.rows[0].stock_qty)-Number(product.rows[0].reserved_qty)<quantity)throw Object.assign(new Error(String(product.rows[0].name)+" does not have enough available stock."),{status:409});
+          await client.query("INSERT INTO restora_order_items (id,order_id,product_id,name,price,qty,note,plate,status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)",[item.id,orderId,product.rows[0].id,product.rows[0].name,product.rows[0].price,quantity,String(item.note||""),Math.max(1,Number(item.plate)||1),initialItemStatus]);
+        }
+        if(kind==="order_add_items"&&String(payload.note||""))await client.query("UPDATE restora_orders SET note=$2,updated_at=now() WHERE id=$1",[orderId,String(payload.note)]);
+        return {id:orderId};
+      });
+      await audit(auth,kind==="order_create"?"offline_order_synced":"offline_order_items_synced","order",result.id,{itemCount:items.length,operationId});
+      return json({ok:true,synced:true,order:result});
+    }
+    if(kind==="payment_create"){
+      if(!allowed(auth,["owner","admin","manager","cashier"]))return fail("Not allowed.",403);
+      const paymentId=String(payload.paymentId||"");
+      const orderId=String(payload.orderId||"");
+      const itemIds=Array.isArray(payload.itemIds)?payload.itemIds.map(String):[];
+      if(!uuidPattern.test(paymentId)||!uuidPattern.test(orderId)||!itemIds.length||itemIds.some((id:string)=>!uuidPattern.test(id)))return fail("The offline payment is incomplete or invalid.");
+      const breakdown={Cash:Math.max(0,Number(payload.cash)||0),Transfer:Math.max(0,Number(payload.transfer)||0),POS:Math.max(0,Number(payload.pos)||0)};
+      const tendered=breakdown.Cash+breakdown.Transfer+breakdown.POS;
+      if(!Number.isFinite(tendered)||tendered<=0)return fail("Enter a valid offline payment amount.");
+      const result=await transaction(async(client)=>{
+        const existing=await client.query("SELECT p.id,p.order_id,p.amount,p.breakdown,p.discount,p.tip,p.tax_amount,p.service_amount,p.created_at FROM restora_payments p WHERE p.id=$1 AND p.restaurant_id=$2",[paymentId,auth.restaurantId]);
+        if(existing.rowCount){
+          if(existing.rows[0].order_id!==orderId)throw Object.assign(new Error("This offline payment identifier belongs to another transaction."),{status:409});
+          const p=existing.rows[0];
+          return {id:p.id,createdAt:p.created_at,subtotal:0,discount:Number(p.discount),tip:Number(p.tip),tax:Number(p.tax_amount),service:Number(p.service_amount),due:Number(p.amount),breakdown:p.breakdown,alreadySynced:true};
+        }
+        const found=await client.query("SELECT i.* FROM restora_order_items i JOIN restora_orders o ON o.id=i.order_id WHERE o.id=$1 AND o.restaurant_id=$2 AND o.closed_at IS NULL AND i.id=ANY($3::uuid[]) AND i.paid=false FOR UPDATE OF i",[orderId,auth.restaurantId,itemIds]);
+        if(found.rowCount!==itemIds.length)throw Object.assign(new Error("Some selected items were already paid or are not available to sync."),{status:409});
+        const subtotal=found.rows.reduce((sum:number,item:any)=>sum+Number(item.price)*Number(item.qty),0);
+        const discount=Math.max(0,Math.min(subtotal,Number(payload.discount)||0));
+        const tip=Math.max(0,Number(payload.tip)||0);
+        const rates=await client.query("SELECT tax_rate,service_rate FROM restora_restaurants WHERE id=$1",[auth.restaurantId]);
+        const taxableBase=Math.max(0,subtotal-discount);
+        const tax=Math.round(taxableBase*Math.max(0,Number(rates.rows[0]?.tax_rate)||0))/100;
+        const service=Math.round(taxableBase*Math.max(0,Number(rates.rows[0]?.service_rate)||0))/100;
+        const due=Math.round((taxableBase+tax+service+tip)*100)/100;
+        if(Math.abs(tendered-due)>0.009)throw Object.assign(new Error("The offline payment does not match the current amount due. Review the bill after reconnecting. Amount due: "+due),{status:409});
+        const payment=await client.query("INSERT INTO restora_payments (id,restaurant_id,order_id,amount,method,breakdown,discount,tip,tax_amount,service_amount,reference,created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id,created_at",[
+          paymentId,auth.restaurantId,orderId,due,Object.entries(breakdown).filter((entry)=>entry[1]>0).map((entry)=>entry[0]).join("+"),JSON.stringify(breakdown),discount,tip,tax,service,"OFFLINE-"+paymentId,auth.id
+        ]);
+        let allocated=0;
+        for(let index=0;index<found.rows.length;index++){
+          const item=found.rows[index];
+          const gross=Number(item.price)*Number(item.qty);
+          const allocation=index===found.rows.length-1?Math.round((due-allocated)*100)/100:(subtotal>0?Math.round((due*gross/subtotal)*100)/100:0);
+          allocated+=allocation;
+          await client.query("INSERT INTO restora_payment_allocations (payment_id,order_item_id,amount) VALUES ($1,$2,$3)",[payment.rows[0].id,item.id,allocation]);
+          await client.query("UPDATE restora_order_items SET paid=true WHERE id=$1",[item.id]);
+          if(item.product_id){
+            const stock=await client.query("UPDATE restora_products SET stock_qty=GREATEST(0,stock_qty-$1) WHERE id=$2 AND restaurant_id=$3 AND track_stock=true RETURNING id",[Number(item.qty),item.product_id,auth.restaurantId]);
+            if(stock.rowCount)await client.query("INSERT INTO restora_stock_movements (restaurant_id,product_id,user_id,movement_type,quantity,reason,reference) VALUES ($1,$2,$3,'sale',$4,'Stock deducted on offline sale',$5)",[auth.restaurantId,item.product_id,auth.id,-Number(item.qty),paymentId]);
+          }
+        }
+        await client.query("UPDATE restora_orders SET closed_at=CASE WHEN NOT EXISTS (SELECT 1 FROM restora_order_items WHERE order_id=$1 AND paid=false) THEN now() ELSE closed_at END,updated_at=now() WHERE id=$1",[orderId]);
+        return {id:payment.rows[0].id,createdAt:payment.rows[0].created_at,subtotal,discount,tip,tax,service,due,breakdown,alreadySynced:false};
+      });
+      if(!result.alreadySynced)await audit(auth,"offline_payment_synced","payment",result.id,{orderId,amount:result.due,breakdown,operationId});
+      return json({ok:true,synced:true,payment:result});
+    }
+    if(kind==="item_status"){
+      if(!allowed(auth,["owner","admin","manager","kitchen","waiter"]))return fail("Not allowed.",403);
+      const itemId=String(payload.itemId||""),status=String(payload.status||"");
+      if(!uuidPattern.test(itemId)||!["pending","cooking","ready","served"].includes(status))return fail("Offline kitchen update is invalid.");
+      const current=await query("SELECT i.status FROM restora_order_items i JOIN restora_orders o ON o.id=i.order_id WHERE i.id=$1 AND o.restaurant_id=$2 AND o.closed_at IS NULL",[itemId,auth.restaurantId]);
+      if(!current.rowCount)return fail("The order item has not synced yet.",409);
+      const previous=String(current.rows[0].status);
+      if(auth.role==="kitchen"&&!(previous==="pending"&&status==="cooking")&&!(previous==="cooking"&&status==="ready"))return fail("Kitchen staff can only move an item from New to Cooking, then Cooking to Ready.",403);
+      if(auth.role==="waiter"){const workflow=await query("SELECT kitchen_output FROM restora_restaurants WHERE id=$1",[auth.restaurantId]);const printerReady=workflow.rows[0]?.kitchen_output==="printer"&&previous==="pending"&&status==="ready";const serving=previous==="ready"&&status==="served";if(!printerReady&&!serving)return fail("Waiters cannot make that kitchen status change.",403);}
+      await query("UPDATE restora_order_items SET status=$2 WHERE id=$1",[itemId,status]);
+      await audit(auth,"offline_item_status_synced","order_item",itemId,{status,operationId});
+      return json({ok:true,synced:true});
+    }
+    return fail("Unsupported offline action.");
+  }
   if (endpoint === "inventory/adjust") {
     if (!allowed(auth,["owner","admin","manager"])) return fail("Not allowed.",403);
     const productId=String(data.productId||"");
