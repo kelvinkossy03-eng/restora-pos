@@ -2513,3 +2513,25 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
   .ops-stat>b{font-size:21px!important}
   .ops-stat>.ops-stat-money{font-size:15px!important}
 }
+
+
+/* Offline-first POS status and sync feedback */
+.offline-status-banner{
+  display:flex;align-items:center;gap:10px;margin:10px 0 0;padding:10px 12px;
+  border:1px solid #38553f;border-radius:12px;background:#12251a;color:#e9f7ed;
+}
+.offline-status-dot{width:9px;height:9px;flex:none;border-radius:50%;background:#f0bd65;box-shadow:0 0 0 4px #f0bd651c}
+.offline-status-banner>div{display:flex;flex:1;min-width:0;flex-direction:column;gap:2px}
+.offline-status-banner b{font-size:11px;font-weight:850}
+.offline-status-banner small{font-size:9px;color:#a9c6b1;line-height:1.35}
+.offline-status-banner button{
+  min-height:34px;padding:0 10px;border:1px solid #417351;border-radius:9px;
+  background:#1b3b27;color:#c9f6d7;font-size:9px;font-weight:800;white-space:nowrap;
+}
+.offline-status-banner button:disabled{opacity:.45}
+@media(max-width:760px){
+  .offline-status-banner{margin:8px 0 0;padding:9px 10px;border-radius:11px;gap:8px}
+  .offline-status-banner b{font-size:10px}
+  .offline-status-banner small{font-size:8px}
+  .offline-status-banner button{min-height:32px;padding:0 9px;font-size:8px}
+}
