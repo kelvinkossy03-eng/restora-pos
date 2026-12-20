@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { enqueueOfflineOperation, readOfflineQueue, readOfflineWorkspace, removeOfflineOperation, saveOfflineWorkspace, type OfflineOperation } from "@/lib/offline";
 import {
   Activity, AlertTriangle, ArrowDownRight, ArrowLeft, ArrowRight, BarChart3, Bell, Calculator, Check, ChefHat,
   ChevronDown, CircleDollarSign, Clock3, Coffee, CreditCard, LayoutDashboard,
@@ -20,6 +21,8 @@ const dateTime = (value?:string) => value ? new Date(value).toLocaleTimeString("
 const statusTone = (status:string) => status==="ready"?"ready":status==="cooking"?"cooking":status==="served"?"served":"pending";
 const ageLabel = (value?:string) => { if(!value)return "Just now"; const mins=Math.max(0,Math.floor((Date.now()-new Date(value).getTime())/60000)); return mins<1?"Just now":mins<60?`${mins} min ago`:`${Math.floor(mins/60)}h ${mins%60}m`; };
 const escapeHtml=(v:unknown)=>String(v??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll("\"","&quot;").replaceAll("'","&#39;");
+
+const isNetworkFailure=(error:unknown)=>typeof navigator!=="undefined"&&(!navigator.onLine||error instanceof TypeError||/failed to fetch|networkerror|load failed|network request/i.test(error instanceof Error?error.message:String(error)));
 
 async function api(path:string, options:RequestInit={}) {
   const response = await fetch("/api/"+path,{...options,headers:{"Content-Type":"application/json",...(options.headers||{})},cache:"no-store"});
@@ -50,6 +53,9 @@ export default function Home(){
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
   const [busy,setBusy]=useState(false);
+  const [pendingSyncCount,setPendingSyncCount]=useState(0);
+  const [syncingOffline,setSyncingOffline]=useState(false);
+  const syncLock=useRef(false);
   const [queryText,setQueryText]=useState("");
   const [category,setCategory]=useState("all");
   const [selectedTable,setSelectedTable]=useState<string|null>(null);
@@ -95,15 +101,51 @@ export default function Home(){
   const [billSearch,setBillSearch]=useState("");
 
   const OFFLINE_CACHE_KEY="restora-offline-workspace-v1";
-  const loadOfflineWorkspace=()=>{
+  const syncPendingOfflineOperations=useCallback(async()=>{
+    if(typeof navigator!=="undefined"&&!navigator.onLine)return 0;
+    if(syncLock.current)return 0;
+    syncLock.current=true;
+    setSyncingOffline(true);
     try{
-      const raw=localStorage.getItem(OFFLINE_CACHE_KEY);
-      if(!raw)return false;
-      const saved=JSON.parse(raw);
-      if(!saved?.session||!saved?.data||!saved?.savedAt||Date.now()-saved.savedAt>24*60*60*1000)return false;
+      const pending=await readOfflineQueue();
+      setPendingSyncCount(pending.length);
+      let completed=0;
+      for(const operation of pending){
+        await api("offline-sync",{method:"POST",body:JSON.stringify({operation})});
+        await removeOfflineOperation(operation.id);
+        completed++;
+        setPendingSyncCount(Math.max(0,pending.length-completed));
+      }
+      return completed;
+    }finally{
+      syncLock.current=false;
+      setSyncingOffline(false);
+    }
+  },[]);
+  const queueOfflineAction=async(kind:OfflineOperation["kind"],payload:Record<string,any>)=>{
+    const operation:OfflineOperation={id:crypto.randomUUID(),kind,payload,createdAt:Date.now()};
+    await enqueueOfflineOperation(operation);
+    const queued=await readOfflineQueue();
+    setPendingSyncCount(queued.length);
+    return operation;
+  };
+  const loadOfflineWorkspace=async()=>{
+    try{
+      let saved=await readOfflineWorkspace();
+      if(!saved){
+        const raw=localStorage.getItem(OFFLINE_CACHE_KEY);
+        if(raw){
+          const legacy=JSON.parse(raw);
+          if(legacy?.session&&legacy?.data&&legacy?.savedAt)saved={id:"current",session:legacy.session,data:legacy.data,savedAt:legacy.savedAt};
+        }
+      }
+      if(!saved?.session||!saved?.data||!saved?.savedAt||Date.now()-saved.savedAt>7*24*60*60*1000)return false;
       setConfigured(true);setNeedsSetup(false);setSession(saved.session);setData(saved.data);
       setTab(saved.session.role==="kitchen"?"kitchen":"pos");setConnectionStatus("offline");
-      setError("Offline mode: showing the last saved workspace. New sales and payments need a connection.");
+      const queued=await readOfflineQueue();setPendingSyncCount(queued.length);
+      setError(queued.length
+        ? "Offline mode: your saved workspace is ready. "+queued.length+" transaction(s) are waiting to sync."
+        : "Offline mode: showing the latest saved workspace. New orders and cash payments can be saved on this device.");
       return true;
     }catch{return false}
   };
@@ -113,27 +155,40 @@ export default function Home(){
       setConfigured(true);setNeedsSetup(!!boot.needsSetup);setSession(me.user||null);setTab(me.user?.role==="kitchen"?"kitchen":"pos");setConnectionStatus("connected");
       if(me.user){
         const fresh=await api("snapshot");setData(fresh);
+        await saveOfflineWorkspace(fresh.user||me.user,fresh);
         try{localStorage.setItem(OFFLINE_CACHE_KEY,JSON.stringify({session:fresh.user||me.user,data:fresh,savedAt:Date.now()}))}catch{}
       }else{setData(null);try{localStorage.removeItem(OFFLINE_CACHE_KEY)}catch{}}
       setError("");
+      const queued=await readOfflineQueue();setPendingSyncCount(queued.length);
     }catch(e){
-      const restored=loadOfflineWorkspace();
+      const restored=await loadOfflineWorkspace();
       if(!restored){setConfigured(false);setConnectionStatus("offline");setData(null);setError(e instanceof Error?e.message:"Unable to connect.");}
     }finally{setLoading(false)}
   },[]);
 
   const refresh=useCallback(async()=>{
     if(!session)return;
+    if(typeof navigator!=="undefined"&&!navigator.onLine){setConnectionStatus("offline");return;}
     try{
+      await syncPendingOfflineOperations();
       const fresh=await api("snapshot");setData(fresh);if(fresh.user)setSession(fresh.user);
-      setConnectionStatus("connected");setError("");
+      setConnectionStatus("connected");
+      await saveOfflineWorkspace(fresh.user||session,fresh);
       try{localStorage.setItem(OFFLINE_CACHE_KEY,JSON.stringify({session:fresh.user||session,data:fresh,savedAt:Date.now()}))}catch{}
+      const queued=await readOfflineQueue();setPendingSyncCount(queued.length);
+      if(!queued.length)setError("");
     }catch(e){
       const message=e instanceof Error?e.message:"Unable to refresh.";
-      if(message.toLowerCase().includes("access has been disabled")||message.toLowerCase().includes("sign in to continue")){setConnectionStatus("connected");setSession(null);setData(null);setTab("pos");try{localStorage.removeItem(OFFLINE_CACHE_KEY)}catch{}}
-      else{setConnectionStatus("offline");setError("Offline mode: showing saved data. Connect to sync changes.");}
+      if(message.toLowerCase().includes("access has been disabled")||message.toLowerCase().includes("sign in to continue")){
+        setConnectionStatus("connected");setSession(null);setData(null);setTab("pos");
+        setError("Your session needs to be renewed before saved transactions can sync. Your offline queue has been kept on this device.");
+      }else if(isNetworkFailure(e)){
+        setConnectionStatus("offline");setError("Offline mode: saved transactions remain on this device and will sync when service returns.");
+      }else{
+        setConnectionStatus("connected");setError(message+" Your remaining offline transactions are still saved on this device.");
+      }
     }
-  },[session]);
+  },[session,syncPendingOfflineOperations]);
 
   useEffect(()=>{loadBootstrap();if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js").catch(()=>{});},[loadBootstrap]);
   useEffect(()=>{
@@ -143,8 +198,11 @@ export default function Home(){
     return()=>{window.removeEventListener("online",online);window.removeEventListener("offline",offline)};
   },[session,refresh,loadBootstrap]);
   useEffect(()=>{
-    if(!session||!data||connectionStatus!=="connected")return;
-    try{localStorage.setItem(OFFLINE_CACHE_KEY,JSON.stringify({session,data,savedAt:Date.now()}))}catch{}
+    if(!session||!data)return;
+    saveOfflineWorkspace(session,data).catch(()=>{});
+    if(connectionStatus==="connected"){
+      try{localStorage.setItem(OFFLINE_CACHE_KEY,JSON.stringify({session,data,savedAt:Date.now()}))}catch{}
+    }
   },[session,data,connectionStatus]);
 
   useEffect(()=>{const params=new URLSearchParams(window.location.search);const token=params.get("reset");if(token){setResetToken(token);setRecoveryMode("reset");setRecoveryMessage("");}},[]);
