@@ -4,10 +4,11 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Activity, AlertTriangle, ArrowDownRight, ArrowLeft, ArrowRight, BarChart3, Bell, Calculator, Check, ChefHat,
   ChevronDown, CircleDollarSign, Clock3, Coffee, CreditCard, LayoutDashboard,
-  LogOut, Minus, Nfc, Package, Pencil, Plus, Printer, RefreshCw, Search, Settings, ShieldCheck, Trash2,
+  LogOut, Minus, Nfc, Package, Pencil, Plus, Printer, RefreshCw, Search, Settings, ShieldCheck, Trash2, Download,
   ShoppingBag, ShoppingCart, Table2, Users, Utensils, Wallet, X, Zap
 } from "lucide-react";
 
+type InstallPromptEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform: string }> };
 type AnyRow = Record<string, any>;
 type Tab = "pos" | "kitchen" | "cashier" | "reports" | "manage";
 type Product = { id:string; category_id:string|null; name:string; sku?:string; price:string|number; cost_price?:string|number; batch_number?:string; expires_on?:string|null; station:string; track_stock:boolean; stock_qty:string|number; available:boolean; expired?:boolean };
@@ -82,6 +83,7 @@ export default function Home(){
   const [editingOrderId,setEditingOrderId]=useState<string|null>(null);
   const [shiftCounts,setShiftCounts]=useState({cash:"0",transfer:"0",pos:"0",note:""});
   const [theme,setTheme]=useState("dark");
+  const [installPrompt,setInstallPrompt]=useState<InstallPromptEvent|null>(null);
   const [tableFilter,setTableFilter]=useState<"all"|"available"|"occupied"|"ready">("all");
   const [tableSearch,setTableSearch]=useState("");
   const [billSearch,setBillSearch]=useState("");
@@ -108,6 +110,7 @@ export default function Home(){
   },[session]);
 
   useEffect(()=>{loadBootstrap();if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js").catch(()=>{});},[loadBootstrap]);
+  useEffect(()=>{const capture=(event:Event)=>{event.preventDefault();setInstallPrompt(event as InstallPromptEvent)};const installed=()=>setInstallPrompt(null);window.addEventListener("beforeinstallprompt",capture);window.addEventListener("appinstalled",installed);return()=>{window.removeEventListener("beforeinstallprompt",capture);window.removeEventListener("appinstalled",installed)}},[]);
   useEffect(()=>{const tap=(event:PointerEvent)=>{const target=event.target as HTMLElement|null;if(target?.closest("button,a,[role=button]")&&"vibrate" in navigator)navigator.vibrate?.(7)};document.addEventListener("pointerdown",tap,{passive:true});return()=>document.removeEventListener("pointerdown",tap)},[]);
   useEffect(()=>{if(!session)return;const timer=window.setInterval(refresh,5000);return()=>window.clearInterval(timer)},[session,refresh]);
   useEffect(()=>{if(!notice)return;const timer=window.setTimeout(()=>setNotice(""),2800);return()=>window.clearTimeout(timer)},[notice]);
@@ -170,6 +173,7 @@ export default function Home(){
 
   const notify=(message:string)=>setNotice(message);
   const logout=async()=>{try{await api("auth/logout",{method:"POST",body:"{}"})}catch{}setSession(null);setData(null);setTab("pos");setCart([]);};
+  const installRestora=async()=>{if(!installPrompt)return;try{await installPrompt.prompt();const choice=await installPrompt.userChoice;if(choice.outcome==="accepted")setInstallPrompt(null)}catch{setError("Restora could not open the install prompt. Use your browser menu to install the app.")}};
   const finishSignIn=async(r:AnyRow)=>{
     const fresh=await api("snapshot");setSession(fresh.user||r.user);setData(fresh);setTab((fresh.user||r.user).role==="kitchen"?"kitchen":"pos");setConnectionStatus("connected");setNfcListening(false);setNfcMessage("");notify("Welcome back, "+(r.user?.name||"team member"));
   };
@@ -516,7 +520,7 @@ export default function Home(){
       <header className="topbar">
         <div className="mobile-brand"><BrandMark/><span className="mobile-brand-word">restora <b>POS</b></span><small>{restaurant.name||businessTypeLabel}</small></div>
         <div className="breadcrumb"><span>{restaurant.name||businessTypeLabel}</span><span className="breadcrumb-slash">/</span><b>{nav.find(n=>n.id===tab)?.label||"Orders"}</b></div>
-        <div className="top-actions"><span className={"live-pill "+(connectionStatus==="connected"?"":"offline")}><i></i> {connectionStatus==="connected"?"CONNECTED":"RECONNECTING"}</span><button className="icon-btn" onClick={refresh} title="Refresh workspace"><RefreshCw size={17}/></button><button className="profile-btn logout-action" onClick={logout} title="Log out of Restora POS"><LogOut size={16}/><span>Logout</span></button></div>
+        <div className="top-actions">{installPrompt&&<button className="install-app-btn" onClick={installRestora}><Download size={15}/><span>Install app</span></button>}<span className={"live-pill "+(connectionStatus==="connected"?"":"offline")}><i></i> {connectionStatus==="connected"?"CONNECTED":"RECONNECTING"}</span><button className="icon-btn" onClick={refresh} title="Refresh workspace"><RefreshCw size={17}/></button><button className="profile-btn logout-action" onClick={logout} title="Log out of Restora POS"><LogOut size={16}/><span>Logout</span></button></div>
       </header>
 
       {error&&<div className="alert-bar"><span>{error}</span><button onClick={()=>setError("")}><X size={16}/></button></div>}
