@@ -436,22 +436,19 @@ export default function Home(){
           await queueOfflineAction(kind,payload,operationId);savedLocally=true;setConnectionStatus("offline");
         }
       }
-      if(savedLocally){
-        setData((previous:AnyRow|null)=>{
-          if(!previous)return previous;
-          if(kind==="order_create"){
-            const localOrder:Order={
-              id:orderId,table_id:selectedTable,table_label:selectedTable?String(tables.find(t=>t.id===selectedTable)?.label||"Table"):null,
-              order_type:orderType,customer_name:customer,note:orderNote,created_at:now,updated_at:now,items:localItems
-            };
-            return {...previous,orders:[localOrder,...(previous.orders||[])]};
-          }
-          return {...previous,orders:(previous.orders||[]).map((order:Order)=>order.id===orderId?{...order,updated_at:now,note:orderNote||order.note,items:[...order.items,...localItems]}:order)};
-        });
-        notify("Order saved on this device. It will sync when the connection returns.");
-      }else{
-        await refresh();
-      }
+      setData((previous:AnyRow|null)=>{
+        if(!previous)return previous;
+        if(kind==="order_create"){
+          const localOrder:Order={
+            id:orderId,table_id:selectedTable,table_label:selectedTable?String(tables.find(t=>t.id===selectedTable)?.label||"Table"):null,
+            order_type:orderType,customer_name:customer,note:orderNote,created_at:now,updated_at:now,items:localItems
+          };
+          return {...previous,orders:[localOrder,...(previous.orders||[])]};
+        }
+        return {...previous,orders:(previous.orders||[]).map((order:Order)=>order.id===orderId?{...order,updated_at:now,note:orderNote||order.note,items:[...order.items,...localItems]}:order)};
+      });
+      if(savedLocally)notify("Order saved on this device. It will sync when the connection returns.");
+      else await refresh();
       setModal(null);setCart([]);setEditingOrderId(null);setActiveOrder(null);
       if(printWindow){
         const stations=Array.from(new Set(ticketItems.map(i=>i.station||"Kitchen")));
@@ -475,10 +472,9 @@ export default function Home(){
         try{await api("offline-sync",{method:"POST",body:JSON.stringify({operation:{id:operationId,kind:"item_status",payload,createdAt:Date.now()}})});}
         catch(e){if(!isNetworkFailure(e))throw e;await queueOfflineAction("item_status",payload,operationId);savedLocally=true;setConnectionStatus("offline");}
       }
-      if(savedLocally){
-        setData((previous:AnyRow|null)=>previous?{...previous,orders:(previous.orders||[]).map((order:Order)=>({...order,items:order.items.map(item=>item.id===itemId?{...item,status}:item)}))}:previous);
-        notify("Kitchen update saved on this device.");
-      }else await refresh();
+      setData((previous:AnyRow|null)=>previous?{...previous,orders:(previous.orders||[]).map((order:Order)=>({...order,items:order.items.map(item=>item.id===itemId?{...item,status}:item)}))}:previous);
+      if(savedLocally)notify("Kitchen update saved on this device.");
+      else await refresh();
     }catch(e){setError(e instanceof Error?e.message:"Could not update item.");}
   };
     const openPayment=(order:Order)=>{
@@ -534,10 +530,9 @@ export default function Home(){
         breakdown:{Cash:payload.cash,Transfer:payload.transfer,POS:payload.pos}
       };
       setPayReceipt({order:activeOrder,payment:receiptPayment,items:activeOrder.items.filter(i=>payItems.includes(i.id)),restaurant});
-      if(savedLocally){
-        const paidIds=new Set(payItems);
-        const paidItems=activeOrder.items.filter(i=>paidIds.has(i.id));
-        setData((previous:AnyRow|null)=>{
+      const paidIds=new Set(payItems);
+      const paidItems=activeOrder.items.filter(i=>paidIds.has(i.id));
+      setData((previous:AnyRow|null)=>{
           if(!previous)return previous;
           const nextOrders=(previous.orders||[]).map((order:Order)=>order.id===activeOrder.id?{
             ...order,items:order.items.map(item=>paidIds.has(item.id)?{...item,paid:true}:item),updated_at:new Date().toISOString()
@@ -547,11 +542,9 @@ export default function Home(){
             return quantity>0&&product.track_stock?{...product,stock_qty:Math.max(0,Number(product.stock_qty)-quantity)}:product;
           });
           return {...previous,orders:nextOrders,products:nextProducts,sales:{...(previous.sales||{}),total:Number(previous.sales?.total||0)+paymentDue,count:Number(previous.sales?.count||0)+1}};
-        });
-        notify("Cash payment saved on this device. It will sync when service returns.");
-      }else{
-        await refresh();notify("Payment recorded successfully.");
-      }
+      });
+      if(savedLocally)notify("Cash payment saved on this device. It will sync when service returns.");
+      else{await refresh();notify("Payment recorded successfully.");}
       setModal("receipt");
     }catch(e){setError(e instanceof Error?e.message:"Payment could not be recorded.");}
     finally{setBusy(false)}
