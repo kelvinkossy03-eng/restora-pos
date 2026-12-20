@@ -268,10 +268,19 @@ export default function Home(){
   useEffect(()=>{if(session&&!currentTabAllowed)setTab(firstAvailableTab)},[session,currentTabAllowed,firstAvailableTab]);
 
   const notify=(message:string)=>setNotice(message);
-  const logout=async()=>{try{await api("auth/logout",{method:"POST",body:"{}"})}catch{}try{localStorage.removeItem(OFFLINE_CACHE_KEY)}catch{}setSession(null);setData(null);setTab("pos");setCart([]);};
+  const logout=async()=>{
+    const queued=await readOfflineQueue();setPendingSyncCount(queued.length);
+    if(queued.length){setError("You have "+queued.length+" unsynced offline transaction(s). Reconnect and sync before signing out so they are not left behind.");return;}
+    try{await api("auth/logout",{method:"POST",body:"{}"})}catch{}
+    try{localStorage.removeItem(OFFLINE_CACHE_KEY);await clearOfflineWorkspace()}catch{}
+    setSession(null);setData(null);setTab("pos");setCart([]);
+  };
   const installRestora=async()=>{if(!installPrompt)return;try{await installPrompt.prompt();const choice=await installPrompt.userChoice;if(choice.outcome==="accepted")setInstallPrompt(null)}catch{setError("Restora could not open the install prompt. Use your browser menu to install the app.")}};
   const finishSignIn=async(r:AnyRow)=>{
-    const fresh=await api("snapshot");setSession(fresh.user||r.user);setData(fresh);setTab((fresh.user||r.user).role==="kitchen"?"kitchen":"pos");setConnectionStatus("connected");setNfcListening(false);setNfcMessage("");notify("Welcome back, "+(r.user?.name||"team member"));
+    const fresh=await api("snapshot");
+    setSession(fresh.user||r.user);setData(fresh);setTab((fresh.user||r.user).role==="kitchen"?"kitchen":"pos");setConnectionStatus("connected");setNfcListening(false);setNfcMessage("");
+    try{await saveOfflineWorkspace(fresh.user||r.user,fresh);await syncPendingOfflineOperations();}catch(e){setError(e instanceof Error?e.message:"Some saved offline actions still need to sync.");}
+    notify("Welcome back, "+(r.user?.name||"team member"));
   };
   const requestPasswordReset=async()=>{
     setBusy(true);setError("");setRecoveryMessage("");
@@ -371,7 +380,7 @@ export default function Home(){
       const kind:OfflineOperation["kind"]=editingOrderId?"order_add_items":"order_create";
       const payload={
         orderId,tableId:editingOrderId?null:selectedTable,orderType,customerName:customer,
-        note:orderNote,items:localItems.map(item=>({id:item.id,productId:item.productId,qty:item.qty,plate:item.plate,note:item.note,name:item.name}))
+        note:orderNote,items:localItems.map(item=>({id:item.id,productId:item.productId,qty:item.qty,plate:item.plate,note:item.note,name:item.name,price:item.price}))
       };
       const operationId=crypto.randomUUID();
       let savedLocally=false;
@@ -457,7 +466,8 @@ export default function Home(){
       const payload={
         paymentId,orderId:activeOrder.id,itemIds:payItems,
         cash:Number(payValues.cash)||0,transfer:Number(payValues.transfer)||0,pos:Number(payValues.pos)||0,
-        discount:paymentDiscount,tip:paymentTip
+        discount:paymentDiscount,tip:paymentTip,
+        paymentSummary:{subtotal:selectedPaymentSubtotal,discount:paymentDiscount,tip:paymentTip,tax:paymentTax,service:paymentService,due:paymentDue,breakdown:{Cash:Number(payValues.cash)||0,Transfer:Number(payValues.transfer)||0,POS:Number(payValues.pos)||0}}
       };
       const offline=typeof navigator==="undefined"||!navigator.onLine||connectionStatus==="offline";
       if(offline&&(payload.transfer>0||payload.pos>0)){
@@ -754,10 +764,11 @@ export default function Home(){
       <header className="topbar">
         <div className="mobile-brand"><BrandMark/><span className="mobile-brand-word">restora <b>POS</b></span><small>{restaurant.name||businessTypeLabel}</small></div>
         <div className="breadcrumb"><span>{restaurant.name||businessTypeLabel}</span><span className="breadcrumb-slash">/</span><b>{nav.find(n=>n.id===tab)?.label||"Orders"}</b></div>
-        <div className="top-actions">{installPrompt&&<button className="install-app-btn" onClick={installRestora}><Download size={15}/><span>Install app</span></button>}<span className={"live-pill "+(connectionStatus==="connected"?"":"offline")}><i></i> {connectionStatus==="connected"?"CONNECTED":"RECONNECTING"}</span><button className="icon-btn" onClick={refresh} title="Refresh workspace"><RefreshCw size={17}/></button><button className="profile-btn logout-action" onClick={logout} title="Log out of Restora POS"><LogOut size={16}/><span>Logout</span></button></div>
+        <div className="top-actions">{installPrompt&&<button className="install-app-btn" onClick={installRestora}><Download size={15}/><span>Install app</span></button>}<span className={"live-pill "+(connectionStatus==="connected"?"":"offline")}><i></i> {connectionStatus==="offline"?"OFFLINE":pendingSyncCount>0?(syncingOffline?"SYNCING":"PENDING SYNC"):"CONNECTED"}</span><button className="icon-btn" onClick={refresh} title="Refresh workspace"><RefreshCw size={17}/></button><button className="profile-btn logout-action" onClick={logout} title="Log out of Restora POS"><LogOut size={16}/><span>Logout</span></button></div>
       </header>
 
       {error&&<div className="alert-bar"><span>{error}</span><button onClick={()=>setError("")}><X size={16}/></button></div>}
+      {(connectionStatus==="offline"||pendingSyncCount>0)&&<div className="offline-status-banner" role="status" aria-live="polite"><span className="offline-status-dot"/><div><b>{connectionStatus==="offline"?"Working offline":"Offline transactions saved"}</b><small>{pendingSyncCount>0?pendingSyncCount+" transaction(s) waiting to sync": "Your workspace is saved on this device."}</small></div><button onClick={refresh} disabled={connectionStatus==="offline"||syncingOffline}>{syncingOffline?"Syncing…":"Sync now"}</button></div>}
       {tab==="pos"&&<section className="page restora-dashboard">
         <div className="mobile-workspace-heading"><span>WORKSPACE / LIVE SERVICE</span><b>{restaurant.name||businessTypeLabel}</b></div>
         <div className="restora-dashboard-intro">
