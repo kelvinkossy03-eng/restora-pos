@@ -69,3 +69,16 @@ export async function removeOfflineOperation(id: string): Promise<void> {
 export async function clearOfflineQueue(): Promise<void> {
   await storeRequest(QUEUE_STORE, "readwrite", store => store.clear());
 }
+
+
+export async function requestOfflineBackgroundSync(): Promise<void> {
+  if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
+  try {
+    const registration = await navigator.serviceWorker.ready as ServiceWorkerRegistration & {
+      sync?: { register: (tag: string) => Promise<void> };
+    };
+    if (registration.sync?.register) await registration.sync.register("restora-offline-sync");
+  } catch {
+    // Background Sync is an enhancement; foreground sync remains available.
+  }
+}
