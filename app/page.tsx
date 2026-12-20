@@ -122,8 +122,8 @@ export default function Home(){
       setSyncingOffline(false);
     }
   },[]);
-  const queueOfflineAction=async(kind:OfflineOperation["kind"],payload:Record<string,any>)=>{
-    const operation:OfflineOperation={id:crypto.randomUUID(),kind,payload,createdAt:Date.now()};
+  const queueOfflineAction=async(kind:OfflineOperation["kind"],payload:Record<string,any>,operationId=crypto.randomUUID())=>{
+    const operation:OfflineOperation={id:operationId,kind,payload,createdAt:Date.now()};
     await enqueueOfflineOperation(operation);
     const queued=await readOfflineQueue();
     setPendingSyncCount(queued.length);
@@ -359,19 +359,78 @@ export default function Home(){
     if(!cart.length)return;
     const ticketItems=[...cart];
     const printWindow=isRestaurant&&restaurant.kitchen_output==="printer"?window.open("","_blank","width=420,height=700"):null;
-    setBusy(true);
+    setBusy(true);setError("");
     try{
-      const payload={tableId:selectedTable,orderType,customerName:customer,note:orderNote,items:cart.map(i=>({productId:i.productId,qty:i.qty,plate:i.plate,note:i.note}))};
-      const r=editingOrderId?await api("orders/"+editingOrderId+"/items",{method:"POST",body:JSON.stringify({items:payload.items,note:orderNote})}):await api("orders",{method:"POST",body:JSON.stringify(payload)});
-      setModal(null);setCart([]);setEditingOrderId(null);setActiveOrder(null);await refresh();if(printWindow){const stations=Array.from(new Set(ticketItems.map(i=>i.station||"Kitchen")));printWindow.document.write(`<!doctype html><html><head><title>Kitchen ticket</title><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{font:14px Arial,sans-serif;color:#111;margin:16px}h1{font-size:20px;margin:0 0 4px}.muted{color:#555;font-size:12px}.group{border-top:1px dashed #777;margin-top:14px;padding-top:8px}.group h2{font-size:16px;margin:0 0 8px;text-transform:uppercase}.item{display:flex;justify-content:space-between;gap:10px;margin:8px 0;font-size:15px}.note{font-size:12px;color:#333;margin:2px 0 8px}.footer{border-top:1px dashed #777;margin-top:16px;padding-top:8px;font-size:11px}@media print{body{margin:0}}</style></head><body><h1>${escapeHtml(restaurant.name||"Kitchen ticket")}</h1><div class="muted">${escapeHtml(selectedTable?tables.find(t=>t.id===selectedTable)?.label||"Table":"Takeaway")} · ${escapeHtml(orderType.replace("_"," "))}</div><div class="muted">${new Date().toLocaleString("en-NG")}</div>${orderNote?`<p><b>Order note:</b> ${escapeHtml(orderNote)}</p>`:""}${stations.map(station=>`<section class="group"><h2>${escapeHtml(station)}</h2>${ticketItems.filter(i=>(i.station||"Kitchen")===station).map(i=>`<div class="item"><b>${Number(i.qty)} × ${escapeHtml(i.name)}</b><span>${"Plate "+i.plate}</span></div>${i.note?`<div class="note">${escapeHtml(i.note)}</div>`:""}`).join("")}</section>`).join("")}<div class="footer">Kitchen ticket · Confirm preparation before serving.</div><script>window.onload=()=>{window.print();window.onafterprint=()=>window.close()}</script></body></html>`);printWindow.document.close();}else if(isRestaurant&&restaurant.kitchen_output==="printer"){notify("Order saved. Allow pop-ups to print the kitchen ticket.");}notify(isRestaurant?(editingOrderId?"Items added to the order.":"Order sent to kitchen."):(editingOrderId?"Items added to the sale.":"Sale saved. Ready for checkout."));if(!isRestaurant)setTab("cashier");
+      const now=new Date().toISOString();
+      const orderId=editingOrderId||crypto.randomUUID();
+      const localItems=cart.map(item=>({
+        id:crypto.randomUUID(),productId:item.productId,name:item.name,price:item.price,
+        qty:item.qty,note:item.note,status:restaurant.prep_mode==="pre_prepared"?"ready":"pending",
+        plate:item.plate,paid:false
+      }));
+      const kind:OfflineOperation["kind"]=editingOrderId?"order_add_items":"order_create";
+      const payload={
+        orderId,tableId:editingOrderId?null:selectedTable,orderType,customerName:customer,
+        note:orderNote,items:localItems.map(item=>({id:item.id,productId:item.productId,qty:item.qty,plate:item.plate,note:item.note,name:item.name}))
+      };
+      const operationId=crypto.randomUUID();
+      let savedLocally=false;
+      if(typeof navigator==="undefined"||!navigator.onLine||connectionStatus==="offline"){
+        await queueOfflineAction(kind,payload,operationId);savedLocally=true;
+      }else{
+        try{
+          await api("offline-sync",{method:"POST",body:JSON.stringify({operation:{id:operationId,kind,payload,createdAt:Date.now()}})});
+        }catch(e){
+          if(!isNetworkFailure(e))throw e;
+          await queueOfflineAction(kind,payload,operationId);savedLocally=true;setConnectionStatus("offline");
+        }
+      }
+      if(savedLocally){
+        setData((previous:AnyRow|null)=>{
+          if(!previous)return previous;
+          if(kind==="order_create"){
+            const localOrder:Order={
+              id:orderId,table_id:selectedTable,table_label:selectedTable?String(tables.find(t=>t.id===selectedTable)?.label||"Table"):null,
+              order_type:orderType,customer_name:customer,note:orderNote,created_at:now,updated_at:now,items:localItems
+            };
+            return {...previous,orders:[localOrder,...(previous.orders||[])]};
+          }
+          return {...previous,orders:(previous.orders||[]).map((order:Order)=>order.id===orderId?{...order,updated_at:now,note:orderNote||order.note,items:[...order.items,...localItems]}:order)};
+        });
+        notify("Order saved on this device. It will sync when the connection returns.");
+      }else{
+        await refresh();
+      }
+      setModal(null);setCart([]);setEditingOrderId(null);setActiveOrder(null);
+      if(printWindow){
+        const stations=Array.from(new Set(ticketItems.map(i=>i.station||"Kitchen")));
+        printWindow.document.write(`<!doctype html><html><head><title>Kitchen ticket</title><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{font:14px Arial,sans-serif;color:#111;margin:16px}h1{font-size:20px;margin:0 0 4px}.muted{color:#555;font-size:12px}.group{border-top:1px dashed #777;margin-top:14px;padding-top:8px}.group h2{font-size:16px;margin:0 0 8px;text-transform:uppercase}.item{display:flex;justify-content:space-between;gap:10px;margin:8px 0;font-size:15px}.note{font-size:12px;color:#333;margin:2px 0 8px}.footer{border-top:1px dashed #777;margin-top:16px;padding-top:8px;font-size:11px}@media print{body{margin:0}}</style></head><body><h1>${escapeHtml(restaurant.name||"Kitchen ticket")}</h1><div class="muted">${escapeHtml(selectedTable?tables.find(t=>t.id===selectedTable)?.label||"Table":"Takeaway")} · ${escapeHtml(orderType.replace("_"," "))}</div><div class="muted">${new Date().toLocaleString("en-NG")}</div>${orderNote?`<p><b>Order note:</b> ${escapeHtml(orderNote)}</p>`:""}${stations.map(station=>`<section class="group"><h2>${escapeHtml(station)}</h2>${ticketItems.filter(i=>(i.station||"Kitchen")===station).map(i=>`<div class="item"><b>${Number(i.qty)} × ${escapeHtml(i.name)}</b><span>${"Plate "+i.plate}</span></div>${i.note?`<div class="note">${escapeHtml(i.note)}</div>`:""}`).join("")}</section>`).join("")}<div class="footer">Kitchen ticket · Confirm preparation before serving.</div><script>window.onload=()=>{window.print();window.onafterprint=()=>window.close()}</script></body></html>`);
+        printWindow.document.close();
+      }
+      if(!savedLocally)notify(isRestaurant?(editingOrderId?"Items added to the order.":"Order sent to kitchen."):(editingOrderId?"Items added to the sale.":"Sale saved. Ready for checkout."));
+      if(!isRestaurant)setTab("cashier");
     }catch(e){setError(e instanceof Error?e.message:"Could not send order.");}
     finally{setBusy(false)}
   };
-  const updateItem=async(itemId:string,status:string)=>{
-    try{await api("items/"+itemId,{method:"PATCH",body:JSON.stringify({status})});await refresh();notify(status==="ready"?"Dish marked ready.":"Kitchen ticket updated.");}
-    catch(e){setError(e instanceof Error?e.message:"Could not update item.")}
+  
+    const updateItem=async(itemId:string,status:string)=>{
+    const operationId=crypto.randomUUID();
+    const payload={itemId,status};
+    try{
+      let savedLocally=false;
+      if(typeof navigator==="undefined"||!navigator.onLine||connectionStatus==="offline"){
+        await queueOfflineAction("item_status",payload,operationId);savedLocally=true;
+      }else{
+        try{await api("offline-sync",{method:"POST",body:JSON.stringify({operation:{id:operationId,kind:"item_status",payload,createdAt:Date.now()}})});}
+        catch(e){if(!isNetworkFailure(e))throw e;await queueOfflineAction("item_status",payload,operationId);savedLocally=true;setConnectionStatus("offline");}
+      }
+      if(savedLocally){
+        setData((previous:AnyRow|null)=>previous?{...previous,orders:(previous.orders||[]).map((order:Order)=>({...order,items:order.items.map(item=>item.id===itemId?{...item,status}:item)}))}:previous);
+        notify("Kitchen update saved on this device.");
+      }else await refresh();
+    }catch(e){setError(e instanceof Error?e.message:"Could not update item.");}
   };
-  const openPayment=(order:Order)=>{
+    const openPayment=(order:Order)=>{
     const ids=unpaid(order).map(i=>i.id);
     const subtotal=orderTotal(order);
     const tax=Math.max(0,Number(restaurant.tax_rate)||0);
@@ -394,13 +453,59 @@ export default function Home(){
     if(!activeOrder||!payItems.length)return;
     setBusy(true);setError("");
     try{
-      const r=await api("payments",{method:"POST",body:JSON.stringify({orderId:activeOrder.id,itemIds:payItems,cash:payValues.cash,transfer:payValues.transfer,pos:payValues.pos,discount:payValues.discount,tip:payValues.tip})});
-      setPayReceipt({order:activeOrder,payment:r.payment,items:activeOrder.items.filter(i=>payItems.includes(i.id)),restaurant});
-      setModal("receipt");await refresh();notify("Payment recorded successfully.");
+      const paymentId=crypto.randomUUID();
+      const payload={
+        paymentId,orderId:activeOrder.id,itemIds:payItems,
+        cash:Number(payValues.cash)||0,transfer:Number(payValues.transfer)||0,pos:Number(payValues.pos)||0,
+        discount:paymentDiscount,tip:paymentTip
+      };
+      const offline=typeof navigator==="undefined"||!navigator.onLine||connectionStatus==="offline";
+      if(offline&&(payload.transfer>0||payload.pos>0)){
+        throw new Error("Only cash payments can be confirmed offline. Record bank transfer or POS payments after the payment provider or bank confirms them.");
+      }
+      let payment:any=null,savedLocally=false;
+      const operationId=paymentId;
+      if(offline){
+        await queueOfflineAction("payment_create",payload,operationId);savedLocally=true;
+      }else{
+        try{
+          const result=await api("offline-sync",{method:"POST",body:JSON.stringify({operation:{id:operationId,kind:"payment_create",payload,createdAt:Date.now()}})});
+          payment=result.payment;
+        }catch(e){
+          if(!isNetworkFailure(e))throw e;
+          if(payload.transfer>0||payload.pos>0)throw new Error("Connection dropped before the electronic payment could be confirmed. Check the transaction with your provider before trying again.");
+          await queueOfflineAction("payment_create",payload,operationId);savedLocally=true;setConnectionStatus("offline");
+        }
+      }
+      const receiptPayment=payment||{
+        id:paymentId,createdAt:new Date().toISOString(),subtotal:selectedPaymentSubtotal,
+        discount:paymentDiscount,tip:paymentTip,tax:paymentTax,service:paymentService,due:paymentDue,
+        breakdown:{Cash:payload.cash,Transfer:payload.transfer,POS:payload.pos}
+      };
+      setPayReceipt({order:activeOrder,payment:receiptPayment,items:activeOrder.items.filter(i=>payItems.includes(i.id)),restaurant});
+      if(savedLocally){
+        const paidIds=new Set(payItems);
+        const paidItems=activeOrder.items.filter(i=>paidIds.has(i.id));
+        setData((previous:AnyRow|null)=>{
+          if(!previous)return previous;
+          const nextOrders=(previous.orders||[]).map((order:Order)=>order.id===activeOrder.id?{
+            ...order,items:order.items.map(item=>paidIds.has(item.id)?{...item,paid:true}:item),updated_at:new Date().toISOString()
+          }:order);
+          const nextProducts=(previous.products||[]).map((product:Product)=>{
+            const quantity=paidItems.filter(item=>item.productId===product.id).reduce((sum,item)=>sum+Number(item.qty),0);
+            return quantity>0&&product.track_stock?{...product,stock_qty:Math.max(0,Number(product.stock_qty)-quantity)}:product;
+          });
+          return {...previous,orders:nextOrders,products:nextProducts,sales:{...(previous.sales||{}),total:Number(previous.sales?.total||0)+paymentDue,count:Number(previous.sales?.count||0)+1}};
+        });
+        notify("Cash payment saved on this device. It will sync when service returns.");
+      }else{
+        await refresh();notify("Payment recorded successfully.");
+      }
+      setModal("receipt");
     }catch(e){setError(e instanceof Error?e.message:"Payment could not be recorded.");}
     finally{setBusy(false)}
   };
-  const openProductForm=(product?:Product)=>{
+    const openProductForm=(product?:Product)=>{
     setEditingProductId(product?.id||null);
     setNewProduct(product?{name:product.name,sku:String((product as AnyRow).sku||""),price:String(product.price),categoryId:product.category_id||"",station:product.station||"General",costPrice:String(product.cost_price||0),batchNumber:product.batch_number||"",expiresOn:product.expires_on?String(product.expires_on).slice(0,10):"",trackStock:!!product.track_stock,stockQty:String(product.stock_qty||0)}:{name:"",sku:"",price:"",categoryId:"",station:isRestaurant?"Kitchen":"General",costPrice:"0",batchNumber:"",expiresOn:"",trackStock:!isRestaurant,stockQty:"0"});
     setModal("product");
