@@ -123,7 +123,8 @@ export default function Home(){
     }
   },[]);
   const queueOfflineAction=async(kind:OfflineOperation["kind"],payload:Record<string,any>,operationId=crypto.randomUUID())=>{
-    const operation:OfflineOperation={id:operationId,kind,payload,createdAt:Date.now()};
+    const queuedBefore=await readOfflineQueue();
+    const operation:OfflineOperation={id:operationId,kind,payload,createdAt:Math.max(Date.now(),(queuedBefore[queuedBefore.length-1]?.createdAt||0)+1)};
     await enqueueOfflineOperation(operation);
     const queued=await readOfflineQueue();
     setPendingSyncCount(queued.length);
@@ -219,7 +220,7 @@ export default function Home(){
         setConnectionStatus("connected");setSession(null);setData(null);setTab("pos");
         setError("Your session needs to be renewed before saved transactions can sync. Your offline queue has been kept on this device.");
       }else if(isNetworkFailure(e)){
-        setConnectionStatus("offline");setError("Offline mode: saved transactions remain on this device and will sync when service returns.");
+        setConnectionStatus("offline");setError("");
       }else{
         setConnectionStatus("connected");setError(message+" Your remaining offline transactions are still saved on this device.");
       }
@@ -229,7 +230,7 @@ export default function Home(){
   useEffect(()=>{loadBootstrap();if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js").catch(()=>{});},[loadBootstrap]);
   useEffect(()=>{
     const online=()=>{if(session)refresh();else loadBootstrap()};
-    const offline=()=>{setConnectionStatus("offline");setError("Offline mode: only previously saved workspace data is available.")};
+    const offline=()=>{setConnectionStatus("offline");setError("")};
     window.addEventListener("online",online);window.addEventListener("offline",offline);
     return()=>{window.removeEventListener("online",online);window.removeEventListener("offline",offline)};
   },[session,refresh,loadBootstrap]);
@@ -315,7 +316,12 @@ export default function Home(){
   const finishSignIn=async(r:AnyRow)=>{
     const fresh=await api("snapshot");
     setSession(fresh.user||r.user);setData(fresh);setTab((fresh.user||r.user).role==="kitchen"?"kitchen":"pos");setConnectionStatus("connected");setNfcListening(false);setNfcMessage("");
-    try{await saveOfflineWorkspace(fresh.user||r.user,fresh);await syncPendingOfflineOperations();}catch(e){setError(e instanceof Error?e.message:"Some saved offline actions still need to sync.");}
+    try{
+      await saveOfflineWorkspace(fresh.user||r.user,fresh);
+      await syncPendingOfflineOperations();
+      const afterSync=await api("snapshot");setData(afterSync);await saveOfflineWorkspace(afterSync.user||fresh.user||r.user,afterSync);
+    }catch(e){setError(e instanceof Error?e.message:"Some saved offline actions still need to sync.");}
+    const queued=await readOfflineQueue();setPendingSyncCount(queued.length);
     notify("Welcome back, "+(r.user?.name||"team member"));
   };
   const requestPasswordReset=async()=>{
