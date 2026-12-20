@@ -10,7 +10,7 @@ self.addEventListener("install", event => {
     await cache.put("/", home.clone());
     const html = await home.text();
     const found = new Set();
-    const assetPattern = /(?:src|href)=["']([^"']*\\/_next\\/static\\/[^"']+)["']/g;
+    const assetPattern = new RegExp("(?:src|href)=["']([^"']*/_next/static/[^"']+)["']", "g");
     for (const match of html.matchAll(assetPattern)) found.add(new URL(match[1], self.location.origin).href);
     await Promise.allSettled([...found].map(async url => {
       const response = await fetch(url);
