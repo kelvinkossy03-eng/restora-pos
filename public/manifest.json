@@ -1,13 +1,13 @@
 {
-  "name": "Restora POS",
-  "short_name": "Restora POS",
-  "description": "Service in rhythm. Orders, sales, stock and team operations in one workspace.",
+  "name": "Restora — Restaurant POS",
+  "short_name": "Restora",
+  "description": "A focused point-of-sale app for restaurant service, kitchen, payments and stock.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#0c0d0f",
-  "theme_color": "#0c0d0f",
+  "background_color": "#070b09",
+  "theme_color": "#070b09",
   "icons": [
     {
       "src": "/icon.svg",
@@ -15,5 +15,9 @@
       "type": "image/svg+xml",
       "purpose": "any maskable"
     }
+  ],
+  "display_override": [
+    "standalone",
+    "minimal-ui"
   ]
 }
