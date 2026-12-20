@@ -1,4 +1,4 @@
-const CACHE = "restora-shell-v8";
+const CACHE = "restora-shell-v9";
 const SHELL = ["/", "/manifest.json", "/icon.svg"];
 
 self.addEventListener("install", event => {
