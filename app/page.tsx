@@ -80,6 +80,12 @@ export default function Home(){
   const [nfcListening,setNfcListening]=useState(false);
   const [nfcMessage,setNfcMessage]=useState("");
   const [showSignup,setShowSignup]=useState(false);
+  const [recoveryEmail,setRecoveryEmail]=useState("");
+  const [recoveryMode,setRecoveryMode]=useState<"login"|"request"|"reset">("login");
+  const [resetToken,setResetToken]=useState("");
+  const [newPassword,setNewPassword]=useState("");
+  const [confirmPassword,setConfirmPassword]=useState("");
+  const [recoveryMessage,setRecoveryMessage]=useState("");
   const [editingOrderId,setEditingOrderId]=useState<string|null>(null);
   const [shiftCounts,setShiftCounts]=useState({cash:"0",transfer:"0",pos:"0",note:""});
   const [theme,setTheme]=useState("dark");
@@ -110,6 +116,7 @@ export default function Home(){
   },[session]);
 
   useEffect(()=>{loadBootstrap();if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js").catch(()=>{});},[loadBootstrap]);
+  useEffect(()=>{const params=new URLSearchParams(window.location.search);const token=params.get("reset");if(token){setResetToken(token);setRecoveryMode("reset");setRecoveryMessage("");}},[]);
   useEffect(()=>{const capture=(event:Event)=>{event.preventDefault();setInstallPrompt(event as InstallPromptEvent)};const installed=()=>setInstallPrompt(null);window.addEventListener("beforeinstallprompt",capture);window.addEventListener("appinstalled",installed);return()=>{window.removeEventListener("beforeinstallprompt",capture);window.removeEventListener("appinstalled",installed)}},[]);
   useEffect(()=>{const tap=(event:PointerEvent)=>{const target=event.target as HTMLElement|null;if(target?.closest("button,a,[role=button]")&&"vibrate" in navigator)navigator.vibrate?.(7)};document.addEventListener("pointerdown",tap,{passive:true});return()=>document.removeEventListener("pointerdown",tap)},[]);
   useEffect(()=>{if(!session)return;const timer=window.setInterval(refresh,5000);return()=>window.clearInterval(timer)},[session,refresh]);
@@ -176,6 +183,20 @@ export default function Home(){
   const installRestora=async()=>{if(!installPrompt)return;try{await installPrompt.prompt();const choice=await installPrompt.userChoice;if(choice.outcome==="accepted")setInstallPrompt(null)}catch{setError("Restora could not open the install prompt. Use your browser menu to install the app.")}};
   const finishSignIn=async(r:AnyRow)=>{
     const fresh=await api("snapshot");setSession(fresh.user||r.user);setData(fresh);setTab((fresh.user||r.user).role==="kitchen"?"kitchen":"pos");setConnectionStatus("connected");setNfcListening(false);setNfcMessage("");notify("Welcome back, "+(r.user?.name||"team member"));
+  };
+  const requestPasswordReset=async()=>{
+    setBusy(true);setError("");setRecoveryMessage("");
+    try{const r=await api("auth/forgot-password",{method:"POST",body:JSON.stringify({email:recoveryEmail})});setRecoveryMessage(r.message||"Check your email for a password reset link.");}
+    catch(e){setError(e instanceof Error?e.message:"Unable to request password reset.");}
+    finally{setBusy(false)}
+  };
+  const submitNewPassword=async()=>{
+    setBusy(true);setError("");setRecoveryMessage("");
+    if(newPassword.length<8){setError("Your new password must be at least 8 characters.");setBusy(false);return;}
+    if(newPassword!==confirmPassword){setError("The passwords do not match.");setBusy(false);return;}
+    try{const r=await api("auth/reset-password",{method:"POST",body:JSON.stringify({token:resetToken,password:newPassword})});setRecoveryMessage(r.message);setRecoveryMode("login");setLogin(v=>({...v,secret:"",method:"password"}));window.history.replaceState({},document.title,window.location.pathname);}
+    catch(e){setError(e instanceof Error?e.message:"Unable to reset password.");}
+    finally{setBusy(false)}
   };
   const signIn=async()=>{
     setBusy(true);setError("");
@@ -489,11 +510,30 @@ export default function Home(){
               {nfcMessage&&<p className="nfc-status">{nfcMessage}</p>}
               <div className="nfc-divider"><span>OR SIGN IN MANUALLY</span></div>
             </div>
-                        <label>Username<input autoComplete="username" value={login.username} onChange={e=>setLogin({...login,username:e.target.value})} placeholder="Enter your username"/></label>
-            <label>Sign in with<div className="choice-row"><button type="button" className={login.method==="password"?"selected":""} onClick={()=>setLogin({...login,method:"password",secret:""})}>Password</button><button type="button" className={login.method==="pin"?"selected":""} onClick={()=>setLogin({...login,method:"pin",secret:""})}>Staff PIN</button></div></label>
-            <label>{login.method==="pin"?"4–6 digit PIN":"Password"}<input autoComplete={login.method==="pin"?"one-time-code":"current-password"} type="password" inputMode={login.method==="pin"?"numeric":"text"} maxLength={login.method==="pin"?6:undefined} value={login.secret} onChange={e=>setLogin({...login,secret:login.method==="pin"?e.target.value.replace(/\D/g,"").slice(0,6):e.target.value})} placeholder={login.method==="pin"?"Enter your 4–6 digit PIN":"Enter your password"}/></label>
-            {error&&<p className="error-line">{error}</p>}
-            <Button className="entry-submit" onClick={signIn} disabled={busy||!login.username.trim()||!login.secret.trim()||(login.method==="pin"&&login.secret.length<4)}>{busy?"Signing in…":"Enter workspace"} <ArrowRight size={17}/></Button>
+                        {recoveryMode==="login"?<>
+              <label>Username<input autoComplete="username" value={login.username} onChange={e=>setLogin({...login,username:e.target.value})} placeholder="Enter your username"/></label>
+              <label>Sign in with<div className="choice-row"><button type="button" className={login.method==="password"?"selected":""} onClick={()=>setLogin({...login,method:"password",secret:""})}>Password</button><button type="button" className={login.method==="pin"?"selected":""} onClick={()=>setLogin({...login,method:"pin",secret:""})}>Staff PIN</button></div></label>
+              <label>{login.method==="pin"?"4–6 digit PIN":"Password"}<input autoComplete={login.method==="pin"?"one-time-code":"current-password"} type="password" inputMode={login.method==="pin"?"numeric":"text"} maxLength={login.method==="pin"?6:undefined} value={login.secret} onChange={e=>setLogin({...login,secret:login.method==="pin"?e.target.value.replace(/\\D/g,"").slice(0,6):e.target.value})} placeholder={login.method==="pin"?"Enter your 4–6 digit PIN":"Enter your password"}/></label>
+              {login.method==="password"&&<button type="button" className="entry-recovery-link" onClick={()=>{setRecoveryEmail("");setRecoveryMode("request");setError("");setRecoveryMessage("");}}>Forgot password?</button>}
+              {error&&<p className="error-line">{error}</p>}
+              <Button className="entry-submit" onClick={signIn} disabled={busy||!login.username.trim()||!login.secret.trim()||(login.method==="pin"&&login.secret.length<4)}>{busy?"Signing in…":"Enter workspace"} <ArrowRight size={17}/></Button>
+            </>:recoveryMode==="request"?<>
+              <button type="button" className="entry-recovery-back" onClick={()=>{setRecoveryMode("login");setError("");setRecoveryMessage("");}}><ArrowLeft size={15}/> Back to sign in</button>
+              <h2 className="entry-recovery-title">Reset your password</h2>
+              <p className="entry-login-copy">Enter the email address registered to your Director account. We'll send you a secure, one-time reset link.</p>
+              <label>Director email address<input type="email" autoComplete="email" value={recoveryEmail} onChange={e=>setRecoveryEmail(e.target.value)} placeholder="name@example.com"/></label>
+              {error&&<p className="error-line">{error}</p>}
+              {recoveryMessage&&<p className="success-line">{recoveryMessage}</p>}
+              <Button className="entry-submit" onClick={requestPasswordReset} disabled={busy||!recoveryEmail.trim()}>{busy?"Sending link…":"Send reset link"} <ArrowRight size={17}/></Button>
+            </>:<>
+              <h2 className="entry-recovery-title">Create a new password</h2>
+              <p className="entry-login-copy">Choose a new password for your Director account. Use at least 8 characters.</p>
+              <label>New password<input type="password" autoComplete="new-password" value={newPassword} onChange={e=>setNewPassword(e.target.value)} placeholder="At least 8 characters"/></label>
+              <label>Confirm new password<input type="password" autoComplete="new-password" value={confirmPassword} onChange={e=>setConfirmPassword(e.target.value)} placeholder="Enter it again"/></label>
+              {error&&<p className="error-line">{error}</p>}
+              {recoveryMessage&&<p className="success-line">{recoveryMessage}</p>}
+              <Button className="entry-submit" onClick={submitNewPassword} disabled={busy||!newPassword||!confirmPassword}>{busy?"Updating password…":"Update password"} <Check size={17}/></Button>
+            </>}
             <p className="entry-footnote">Your role determines what you can see and do. Contact your Director if you need access changed.</p>
             <button type="button" className="entry-register" onClick={()=>{setError("");setShowSignup(true)}}>Create a business workspace <ArrowRight size={15}/></button>
           </section>
