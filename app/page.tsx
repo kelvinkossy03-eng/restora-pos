@@ -163,6 +163,13 @@ export default function Home(){
             }:order);
           }else if(operation.kind==="item_status"){
             restoredData.orders=(restoredData.orders||[]).map((order:any)=>({...order,items:order.items.map((item:any)=>item.id===p.itemId?{...item,status:p.status}:item)}));
+          }else if(operation.kind==="stock_adjust"){
+            const product=(restoredData.products||[]).find((row:any)=>row.id===p.productId);
+            if(product){
+              product.track_stock=true;product.stock_qty=Math.max(0,Number(product.stock_qty)+Number(p.quantity));
+              if(p.costPrice!==undefined&&p.costPrice!==null)product.cost_price=p.costPrice;
+              restoredData.stockMovements=[{id:operation.id,movement_type:Number(p.quantity)>0?"purchase":"adjustment",quantity:Number(p.quantity),reason:p.reason||"",reference:p.supplier||"",created_at:new Date(operation.createdAt).toISOString(),product_name:product.name,staff_name:saved.session.name},...(restoredData.stockMovements||[])];
+            }
           }else if(operation.kind==="payment_create"){
             const order=(restoredData.orders||[]).find((item:any)=>item.id===p.orderId);
             const pendingItems=(order?.items||[]).filter((item:any)=>p.itemIds?.includes(item.id)&&!item.paid);
@@ -630,12 +637,35 @@ export default function Home(){
   const adjustStock=async()=>{
     setBusy(true);setError("");
     try{
-      await api("inventory/adjust",{method:"POST",body:JSON.stringify({...stockForm,quantity:Number(stockForm.quantity),costPrice:stockForm.costPrice===""?undefined:Number(stockForm.costPrice)})});
-      setModal(null);setStockForm({productId:"",quantity:"",costPrice:"",supplier:"",reason:"Stock received"});await refresh();notify("Inventory updated and movement recorded.");
+      const quantity=Number(stockForm.quantity);
+      const product=products.find(item=>item.id===stockForm.productId);
+      if(!product||!Number.isFinite(quantity)||quantity===0)throw new Error("Choose a product and enter a non-zero stock quantity.");
+      if(Number(product.stock_qty)+quantity<0)throw new Error("This adjustment would reduce stock below zero.");
+      const payload={productId:stockForm.productId,quantity,costPrice:stockForm.costPrice===""?null:Number(stockForm.costPrice),supplier:stockForm.supplier,reason:stockForm.reason};
+      const operationId=crypto.randomUUID();
+      let savedLocally=false;
+      if(typeof navigator==="undefined"||!navigator.onLine||connectionStatus==="offline"){
+        await queueOfflineAction("stock_adjust",payload,operationId);savedLocally=true;
+      }else{
+        try{await api("offline-sync",{method:"POST",body:JSON.stringify({operation:{id:operationId,kind:"stock_adjust",payload,createdAt:Date.now()}})});}
+        catch(e){if(!isNetworkFailure(e))throw e;await queueOfflineAction("stock_adjust",payload,operationId);savedLocally=true;setConnectionStatus("offline");}
+      }
+      const now=new Date().toISOString();
+      setData((previous:AnyRow|null)=>previous?{
+        ...previous,
+        products:(previous.products||[]).map((item:Product)=>item.id===product.id?{
+          ...item,track_stock:true,stock_qty:Math.max(0,Number(item.stock_qty)+quantity),
+          ...(payload.costPrice===null?{}:{cost_price:payload.costPrice})
+        }:item),
+        stockMovements:[{id:operationId,movement_type:quantity>0?"purchase":"adjustment",quantity,reason:payload.reason,reference:payload.supplier,created_at:now,product_name:product.name,staff_name:session?.name},...(previous.stockMovements||[])]
+      }:previous);
+      setModal(null);setStockForm({productId:"",quantity:"",costPrice:"",supplier:"",reason:"Stock received"});
+      if(savedLocally)notify("Stock adjustment saved on this device. It will sync when service returns.");
+      else{await refresh();notify("Inventory updated and movement recorded.");}
     }catch(e){setError(e instanceof Error?e.message:"Could not update stock.");}
     finally{setBusy(false)}
   };
-  const openStaffForm=(user?:AnyRow)=>{
+    const openStaffForm=(user?:AnyRow)=>{
     setEditingStaffId(user?.id||null);setNewStaff({name:user?.name||"",username:user?.username||"",role:user?.role||(isRestaurant?"waiter":"cashier"),pin:""});setModal("staff");
   };
   const updateStaff=async(id:string,changes:AnyRow)=>{
