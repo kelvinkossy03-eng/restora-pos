@@ -1,8 +1,22 @@
-const CACHE = "restora-shell-v6";
+const CACHE = "restora-shell-v7";
 const SHELL = ["/", "/manifest.json", "/icon.svg"];
 
 self.addEventListener("install", event => {
-  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)));
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE);
+    await cache.addAll(["/manifest.json", "/icon.svg"]);
+    const home = await fetch("/", { cache: "reload" });
+    if (!home.ok) throw new Error("Restora app shell could not be cached.");
+    await cache.put("/", home.clone());
+    const html = await home.text();
+    const found = new Set();
+    const assetPattern = /(?:src|href)=["']([^"']*\\/_next\\/static\\/[^"']+)["']/g;
+    for (const match of html.matchAll(assetPattern)) found.add(new URL(match[1], self.location.origin).href);
+    await Promise.allSettled([...found].map(async url => {
+      const response = await fetch(url);
+      if (response.ok) await cache.put(url, response);
+    }));
+  })());
   self.skipWaiting();
 });
 
