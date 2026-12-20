@@ -2,7 +2,7 @@ export type OfflineSession = { id: string; name: string; role: string };
 export type OfflineWorkspace = { id: "current"; session: OfflineSession; data: any; savedAt: number };
 export type OfflineOperation = {
   id: string;
-  kind: "order_create" | "order_add_items" | "payment_create" | "item_status";
+  kind: "order_create" | "order_add_items" | "payment_create" | "item_status" | "stock_adjust";
   payload: Record<string, any>;
   createdAt: number;
 };
