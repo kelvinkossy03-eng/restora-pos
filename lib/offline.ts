@@ -32,11 +32,11 @@ async function storeRequest<T>(storeName: string, mode: IDBTransactionMode, run:
   return new Promise<T>((resolve, reject) => {
     const tx = db.transaction(storeName, mode);
     const request = run(tx.objectStore(storeName));
-    let value: T;
+    let value: T | undefined;
     request.onsuccess = () => { value = request.result; };
     request.onerror = () => { db.close(); reject(request.error || new Error("Offline storage request failed.")); };
     tx.onabort = () => { db.close(); reject(tx.error || new Error("Offline storage transaction was aborted.")); };
-    tx.oncomplete = () => { db.close(); resolve(value!); };
+    tx.oncomplete = () => { db.close(); resolve(value as T); };
     tx.onerror = () => { db.close(); reject(tx.error || new Error("Offline storage transaction failed.")); };
   });
 }
