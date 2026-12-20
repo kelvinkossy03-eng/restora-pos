@@ -325,6 +325,29 @@ async function postHandler(request: NextRequest, path: string[]) {
       if(!result.alreadySynced)await audit(auth,"offline_payment_synced","payment",result.id,{orderId,amount:result.due,breakdown,operationId});
       return json({ok:true,synced:true,payment:result});
     }
+    if(kind==="stock_adjust"){
+      if(!allowed(auth,["owner","admin","manager"]))return fail("Not allowed.",403);
+      const productId=String(payload.productId||"");
+      const quantity=Number(payload.quantity);
+      const costPrice=payload.costPrice===undefined||payload.costPrice===null?null:Number(payload.costPrice);
+      if(!uuidPattern.test(productId)||!Number.isFinite(quantity)||quantity===0)return fail("Choose a product and enter a non-zero stock adjustment.");
+      if(costPrice!==null&&(!Number.isFinite(costPrice)||costPrice<0))return fail("Enter a valid unit cost.");
+      const result=await transaction(async(client)=>{
+        const prior=await client.query("SELECT id FROM restora_stock_movements WHERE id=$1 AND restaurant_id=$2",[operationId,auth.restaurantId]);
+        if(prior.rowCount)return {alreadySynced:true};
+        const current=await client.query("SELECT id,stock_qty FROM restora_products WHERE id=$1 AND restaurant_id=$2 AND available=true FOR UPDATE",[productId,auth.restaurantId]);
+        if(!current.rowCount)throw Object.assign(new Error("Product not found or archived."),{status:404});
+        if(Number(current.rows[0].stock_qty)+quantity<0)throw Object.assign(new Error("Stock cannot be reduced below zero."),{status:400});
+        const updated=await client.query("UPDATE restora_products SET track_stock=true,stock_qty=stock_qty+$3,cost_price=COALESCE($4,cost_price) WHERE id=$1 AND restaurant_id=$2 RETURNING id,stock_qty,cost_price",[productId,auth.restaurantId,quantity,costPrice]);
+        await client.query("INSERT INTO restora_stock_movements (id,restaurant_id,product_id,user_id,movement_type,quantity,reason,reference) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",[
+          operationId,auth.restaurantId,productId,auth.id,quantity>0?"purchase":"adjustment",quantity,
+          String(payload.reason||(quantity>0?"Stock received":"Stock correction")),String(payload.supplier||"")
+        ]);
+        return {alreadySynced:false,product:updated.rows[0]};
+      });
+      if(!result.alreadySynced)await audit(auth,"offline_stock_adjustment_synced","product",productId,{quantity,reason:payload.reason,supplier:payload.supplier,operationId});
+      return json({ok:true,synced:true,...result});
+    }
     if(kind==="item_status"){
       if(!allowed(auth,["owner","admin","manager","kitchen","waiter"]))return fail("Not allowed.",403);
       const itemId=String(payload.itemId||""),status=String(payload.status||"");
