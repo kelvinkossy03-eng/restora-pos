@@ -565,6 +565,7 @@ export default function Home(){
 
       {error&&<div className="alert-bar"><span>{error}</span><button onClick={()=>setError("")}><X size={16}/></button></div>}
       {tab==="pos"&&<section className="page restora-dashboard">
+        <div className="mobile-workspace-heading"><span>WORKSPACE / LIVE SERVICE</span><b>{restaurant.name||businessTypeLabel}</b></div>
         <div className="restora-dashboard-intro">
           <div className="dashboard-brandline"><span className="dashboard-context-mark"><BrandMark/></span><div><b>{String(restaurant.name||businessTypeLabel).toUpperCase()}</b><small>{businessTypeLabel.toUpperCase()} WORKSPACE / LIVE OPERATIONS</small></div></div>
           <div className="dashboard-intro-grid">
