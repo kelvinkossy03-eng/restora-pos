@@ -332,6 +332,7 @@ async function postHandler(request: NextRequest, path: string[]) {
       const current=await query("SELECT i.status FROM restora_order_items i JOIN restora_orders o ON o.id=i.order_id WHERE i.id=$1 AND o.restaurant_id=$2 AND o.closed_at IS NULL",[itemId,auth.restaurantId]);
       if(!current.rowCount)return fail("The order item has not synced yet.",409);
       const previous=String(current.rows[0].status);
+      if(previous===status)return json({ok:true,synced:true,alreadySynced:true});
       if(auth.role==="kitchen"&&!(previous==="pending"&&status==="cooking")&&!(previous==="cooking"&&status==="ready"))return fail("Kitchen staff can only move an item from New to Cooking, then Cooking to Ready.",403);
       if(auth.role==="waiter"){const workflow=await query("SELECT kitchen_output FROM restora_restaurants WHERE id=$1",[auth.restaurantId]);const printerReady=workflow.rows[0]?.kitchen_output==="printer"&&previous==="pending"&&status==="ready";const serving=previous==="ready"&&status==="served";if(!printerReady&&!serving)return fail("Waiters cannot make that kitchen status change.",403);}
       await query("UPDATE restora_order_items SET status=$2 WHERE id=$1",[itemId,status]);
