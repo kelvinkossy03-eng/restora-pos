@@ -132,16 +132,22 @@ export default function Home(){
     return operation;
   };
   const loadOfflineWorkspace=async()=>{
-    try{
-      let saved=await readOfflineWorkspace();
-      if(!saved){
+    // IndexedDB is the primary store. Fall back independently to localStorage:
+    // a browser can reject IndexedDB even while localStorage remains available.
+    let saved:any=null;
+    try{saved=await readOfflineWorkspace()}catch{}
+    if(!saved){
+      try{
         const raw=localStorage.getItem(OFFLINE_CACHE_KEY);
         if(raw){
           const legacy=JSON.parse(raw);
           if(legacy?.session&&legacy?.data&&legacy?.savedAt)saved={id:"current",session:legacy.session,data:legacy.data,savedAt:legacy.savedAt};
         }
-      }
-      if(!saved?.session||!saved?.data||!saved?.savedAt||Date.now()-saved.savedAt>7*24*60*60*1000)return false;
+      }catch{}
+    }
+    // Do not expire the last local copy just because the device was offline for a week.
+    if(!saved?.session||!saved?.data||!saved?.savedAt)return false;
+    try{
       setConfigured(true);setNeedsSetup(false);setSession(saved.session);setData(saved.data);
       setTab(saved.session.role==="kitchen"?"kitchen":"pos");setConnectionStatus("offline");
       const queued=await readOfflineQueue();setPendingSyncCount(queued.length);
@@ -190,24 +196,52 @@ export default function Home(){
       }
       setError(queued.length
         ? "Offline mode: your saved workspace is ready. "+queued.length+" transaction(s) are waiting to sync."
-        : "Offline mode: showing the latest saved workspace. New orders and cash payments can be saved on this device.");
+        : "Offline mode: showing the latest saved workspace. Changes will sync when your connection returns.");
       return true;
     }catch{return false}
   };
   const loadBootstrap=useCallback(async()=>{
+    // Restore the local workspace before making any request. This makes startup
+    // independent of network latency and allows an installed app to open offline.
+    let restored=false;
+    try{restored=await loadOfflineWorkspace()}catch{}
+    if(restored)setLoading(false);
+
+    if(typeof navigator!=="undefined"&&!navigator.onLine){
+      if(!restored){
+        setConfigured(true);setNeedsSetup(false);setSession(null);setData(null);
+        setConnectionStatus("offline");
+        setError("This device has no saved Restora workspace yet. Connect to the internet once and sign in to make this workspace available offline.");
+      }
+      setLoading(false);
+      return;
+    }
+
     try{
       const [boot,me]=await Promise.all([api("bootstrap"),api("me")]);
-      setConfigured(true);setNeedsSetup(!!boot.needsSetup);setSession(me.user||null);setTab(me.user?.role==="kitchen"?"kitchen":"pos");setConnectionStatus("connected");
+      setConfigured(true);setNeedsSetup(!!boot.needsSetup);setConnectionStatus("connected");
       if(me.user){
-        const fresh=await api("snapshot");setData(fresh);
+        const fresh=await api("snapshot");setSession(fresh.user||me.user);setTab((fresh.user||me.user).role==="kitchen"?"kitchen":"pos");setData(fresh);
         await saveOfflineWorkspace(fresh.user||me.user,fresh);
         try{localStorage.setItem(OFFLINE_CACHE_KEY,JSON.stringify({session:fresh.user||me.user,data:fresh,savedAt:Date.now()}))}catch{}
-      }else{setData(null);try{localStorage.removeItem(OFFLINE_CACHE_KEY)}catch{}}
+      }else{
+        // Keep the device cache for the next offline session, but require a live
+        // sign-in when the server says this browser has no valid session cookie.
+        setSession(null);setData(null);
+      }
       setError("");
       const queued=await readOfflineQueue();setPendingSyncCount(queued.length);
     }catch(e){
-      const restored=await loadOfflineWorkspace();
-      if(!restored){setConfigured(false);setConnectionStatus("offline");setData(null);setError(e instanceof Error?e.message:"Unable to connect.");}
+      const message=e instanceof Error?e.message:"Unable to connect.";
+      if(!restored&&isNetworkFailure(e)){
+        setConfigured(true);setNeedsSetup(false);setSession(null);setData(null);
+        setConnectionStatus("offline");
+        setError("Restora is offline and this device has no saved workspace yet. Connect once and sign in to prepare it for offline use.");
+      }else if(!restored){
+        setConfigured(false);setConnectionStatus("offline");setData(null);setError(message);
+      }else{
+        setConnectionStatus("offline");
+      }
     }finally{setLoading(false)}
   },[]);
 
@@ -326,8 +360,11 @@ export default function Home(){
     setSession(fresh.user||r.user);setData(fresh);setTab((fresh.user||r.user).role==="kitchen"?"kitchen":"pos");setConnectionStatus("connected");setNfcListening(false);setNfcMessage("");
     try{
       await saveOfflineWorkspace(fresh.user||r.user,fresh);
+      try{localStorage.setItem(OFFLINE_CACHE_KEY,JSON.stringify({session:fresh.user||r.user,data:fresh,savedAt:Date.now()}))}catch{}
       await syncPendingOfflineOperations();
-      const afterSync=await api("snapshot");setData(afterSync);await saveOfflineWorkspace(afterSync.user||fresh.user||r.user,afterSync);
+      const afterSync=await api("snapshot");setData(afterSync);
+      await saveOfflineWorkspace(afterSync.user||fresh.user||r.user,afterSync);
+      try{localStorage.setItem(OFFLINE_CACHE_KEY,JSON.stringify({session:afterSync.user||fresh.user||r.user,data:afterSync,savedAt:Date.now()}))}catch{}
     }catch(e){setError(e instanceof Error?e.message:"Some saved offline actions still need to sync.");}
     const queued=await readOfflineQueue();setPendingSyncCount(queued.length);
     notify("Welcome back, "+(r.user?.name||"team member"));
