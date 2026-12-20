@@ -2237,3 +2237,124 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
 }
+
+
+/* RESTORA AUTH — compact, app-native sign-in; no marketing landing-page layout. */
+@media(max-width:760px){
+  .entry-shell{
+    min-height:100dvh!important;height:100dvh!important;max-height:100dvh!important;
+    overflow-y:auto!important;overflow-x:hidden!important;
+    padding:0 20px calc(20px + env(safe-area-inset-bottom))!important;
+    background:#080d09!important;
+    background-image:radial-gradient(ellipse at 50% -15%,#173a25 0%,#0b140e 38%,#080d09 72%)!important;
+  }
+  .entry-topbar{
+    position:relative!important;top:auto!important;
+    height:72px!important;min-height:72px!important;
+    margin:0 -20px 0!important;padding:0 20px!important;
+    display:flex!important;align-items:center!important;justify-content:space-between!important;
+    border:0!important;border-bottom:1px solid #203528!important;
+    background:transparent!important;backdrop-filter:none!important;
+  }
+  .entry-brand{gap:10px!important;font-size:15px!important;letter-spacing:-.04em}
+  .entry-brand .brand-mark{width:39px!important;height:39px!important;border-radius:13px!important}
+  .entry-cloud{font-size:9px!important;letter-spacing:.11em!important;color:#91b69d!important}
+  .entry-cloud i{background:#55df96!important;box-shadow:0 0 10px #55df9680!important}
+  .entry-content.entry-single-content{
+    display:block!important;width:100%!important;max-width:460px!important;
+    margin:0 auto!important;padding:0!important;
+  }
+  .entry-login-wrap{
+    display:flex!important;flex-direction:column!important;
+    width:100%!important;max-width:none!important;gap:0!important;
+    margin:0!important;padding:0!important;
+  }
+  .entry-intro{
+    display:block!important;margin:0!important;padding:29px 0 22px!important;
+  }
+  .entry-intro .entry-kicker{font-size:9px!important;letter-spacing:.16em!important;color:#76d99b!important}
+  .entry-intro h1{
+    margin:9px 0 7px!important;font-size:32px!important;line-height:1.04!important;
+    letter-spacing:-.065em!important;font-weight:850!important;
+  }
+  .entry-intro p{
+    margin:0!important;max-width:32ch!important;font-size:12px!important;
+    line-height:1.5!important;color:#a4b4a8!important;
+  }
+  .entry-login{
+    display:flex!important;flex-direction:column!important;gap:0!important;
+    width:100%!important;max-width:none!important;margin:0!important;
+    padding:19px 0 0!important;border:0!important;border-top:1px solid #263a2b!important;
+    border-radius:0!important;background:transparent!important;box-shadow:none!important;
+  }
+  .entry-login-icon{display:none!important}
+  .entry-login>.entry-kicker{font-size:9px!important;letter-spacing:.16em!important;color:#78dfa0!important}
+  .entry-login>h1{
+    margin:6px 0 4px!important;font-size:23px!important;line-height:1.1!important;
+    letter-spacing:-.055em!important;font-weight:820!important;
+  }
+  .entry-login-copy{margin:0 0 15px!important;font-size:11px!important;color:#a0b0a4!important}
+  .nfc-login-panel{margin:0 0 14px!important;padding:0!important;border:0!important;background:transparent!important}
+  .nfc-login-button{
+    width:100%!important;min-height:66px!important;padding:12px 14px!important;
+    display:flex!important;align-items:center!important;gap:12px!important;
+    border:1px solid #34714a!important;border-radius:15px!important;
+    background:linear-gradient(110deg,#173b26,#102719)!important;
+    color:#e9fff0!important;box-shadow:inset 0 1px #ffffff0b!important;
+  }
+  .nfc-login-button>svg:first-child{
+    width:40px!important;height:40px!important;padding:10px!important;
+    border-radius:12px!important;background:#25583a!important;color:#a9f4c0!important;
+  }
+  .nfc-login-button span{flex:1!important;text-align:left!important}
+  .nfc-login-button b{display:block!important;font-size:12px!important;font-weight:800!important}
+  .nfc-login-button small{display:block!important;margin-top:3px!important;font-size:10px!important;color:#a5cdb0!important}
+  .nfc-login-button>svg:last-child{color:#9debb7!important}
+  .nfc-divider{margin:13px 0 13px!important;color:#7f9385!important;font-size:8px!important;letter-spacing:.14em!important}
+  .entry-login>label{
+    display:block!important;margin:0 0 12px!important;
+    font-size:10px!important;font-weight:750!important;color:#c5d4c9!important;
+  }
+  .entry-login>label input{
+    width:100%!important;height:49px!important;min-height:49px!important;
+    margin-top:6px!important;padding:0 14px!important;
+    border:1px solid #304337!important;border-radius:13px!important;
+    background:#111a14!important;color:#f5fbf6!important;
+    font-size:14px!important;font-weight:650!important;
+    box-shadow:inset 0 1px 2px #0005!important;
+  }
+  .entry-login .choice-row{display:grid!important;grid-template-columns:1fr 1fr!important;gap:8px!important;margin-top:7px!important}
+  .entry-login .choice-row button{
+    min-height:43px!important;border:1px solid #304337!important;border-radius:12px!important;
+    background:#111a14!important;color:#aebeb2!important;font-size:11px!important;font-weight:750!important;
+  }
+  .entry-login .choice-row button.selected{
+    border-color:#5acb83!important;background:#1a3925!important;color:#caffd8!important;
+    box-shadow:inset 0 0 0 1px #55df9633!important;
+  }
+  .entry-submit{
+    width:100%!important;min-height:51px!important;margin-top:3px!important;
+    justify-content:center!important;border:0!important;border-radius:14px!important;
+    background:#65e49a!important;color:#07150c!important;
+    font-size:13px!important;font-weight:850!important;letter-spacing:-.01em!important;
+    box-shadow:0 7px 22px #55df9624!important;
+  }
+  .entry-footnote{margin:11px 0 0!important;font-size:9px!important;line-height:1.45!important;color:#82978a!important}
+  .entry-register{
+    min-height:44px!important;margin-top:10px!important;padding:0!important;
+    justify-content:center!important;border:0!important;background:transparent!important;
+    color:#9be9b4!important;font-size:10px!important;font-weight:750!important;
+  }
+  .entry-login-bottom{display:none!important}
+  .entry-login .error-line{margin:2px 0 9px!important;font-size:11px!important}
+}
+@media(max-width:390px){
+  .entry-shell{padding-left:16px!important;padding-right:16px!important}
+  .entry-topbar{margin-left:-16px!important;margin-right:-16px!important;padding-left:16px!important;padding-right:16px!important}
+  .entry-intro{padding-top:23px!important;padding-bottom:18px!important}
+  .entry-intro h1{font-size:29px!important}
+  .entry-login{padding-top:16px!important}
+  .entry-login-copy{margin-bottom:12px!important}
+  .nfc-login-button{min-height:61px!important}
+  .entry-login>label{margin-bottom:10px!important}
+}
