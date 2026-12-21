@@ -174,7 +174,7 @@ export default function Home(){
   useEffect(()=>{
     const goOnline=()=>{if(sessionRef.current)refreshRef.current?.();else loadBootstrap()};
     const goOffline=()=>setConnectionStatus("offline");
-    const wake=()=>{if(document.visibilityState==="visible"&&sessionRef.current)refreshRef.current?.()};
+    const wake=()=>{if(document.visibilityState==="visible"){navigator.serviceWorker?.getRegistration().then(r=>r?.update()).catch(()=>{});if(sessionRef.current)refreshRef.current?.()}};
     const sync=()=>{setPending(getQueue().length);setFailedOps(getFailed())};
     const beforeInstall=(e:Event)=>{e.preventDefault();setInstallEvent(e)};
     const didInstall=()=>{setInstalled(true);setInstallEvent(null)};
@@ -186,7 +186,12 @@ export default function Home(){
   },[loadBootstrap]);
   useEffect(()=>{sessionRef.current=session;refreshRef.current=refresh;restaurantIdRef.current=data?.restaurant?.id},[session,refresh,data]);
 
-  useEffect(()=>{loadBootstrap();if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js").then(()=>navigator.serviceWorker.ready).then(reg=>{
+  useEffect(()=>{loadBootstrap();if("serviceWorker" in navigator){
+    // When a newer version of the app takes over, reload once so every screen shows the latest design.
+    const had=!!navigator.serviceWorker.controller;let reloaded=false;
+    navigator.serviceWorker.addEventListener("controllerchange",()=>{if(!had||reloaded||getQueue().length)return;reloaded=true;location.reload()});
+  }
+  if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js",{updateViaCache:"none"}).then(r=>{r.update().catch(()=>{});return navigator.serviceWorker.ready}).then(reg=>{
       // Make sure everything this page already loaded is stored for offline use.
       const urls=performance.getEntriesByType("resource").map(r=>r.name).filter(u=>u.startsWith(location.origin)&&!u.includes("/api/"));
       reg.active?.postMessage({type:"CACHE_URLS",urls:[location.pathname,...urls]});

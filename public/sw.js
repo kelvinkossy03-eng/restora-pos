@@ -1,4 +1,4 @@
-const VERSION = "v3";
+const VERSION = "v4";
 const SHELL_CACHE = "restora-shell-" + VERSION;
 const ASSET_CACHE = "restora-assets-" + VERSION;
 const SHELL = ["/", "/manifest.json", "/icon.svg", "/offline.html"];
@@ -42,21 +42,27 @@ self.addEventListener("fetch", event => {
     return;
   }
 
-  // Static assets (hashed JS/CSS/fonts/images): cache first, refresh in the background.
+  // Hashed build files never change, so they are served from the cache first.
+  if (url.pathname.startsWith("/_next/static/")) {
+    event.respondWith(
+      caches.match(request).then(hit => hit || fetch(request).then(response => {
+        if (response.ok) { const copy = response.clone(); caches.open(ASSET_CACHE).then(cache => cache.put(request, copy)); }
+        return response;
+      }))
+    );
+    return;
+  }
+
+  // Everything else (icons, manifest, styles): always try the network first so updates show up
+  // immediately, and fall back to the saved copy only when offline.
   if (isAsset(url) || SHELL.includes(url.pathname)) {
     event.respondWith(
-      caches.match(request).then(hit => {
-        const network = fetch(request)
-          .then(response => {
-            if (response.ok) {
-              const copy = response.clone();
-              caches.open(ASSET_CACHE).then(cache => cache.put(request, copy));
-            }
-            return response;
-          })
-          .catch(() => hit || Response.error());
-        return hit || network;
-      })
+      fetch(request)
+        .then(response => {
+          if (response.ok) { const copy = response.clone(); caches.open(ASSET_CACHE).then(cache => cache.put(request, copy)); }
+          return response;
+        })
+        .catch(() => caches.match(request).then(hit => hit || Response.error()))
     );
   }
 });
