@@ -530,3 +530,29 @@
   .mobile-nav-brand { display: none; }
   .mobile-nav-label { white-space: nowrap; }
 }
+
+/* ---- Offline / sync status ---- */
+.sync-bar {
+  display: flex; align-items: flex-start; gap: 10px;
+  margin: 12px 24px 0; padding: 11px 14px;
+  border: 1px solid var(--info-line); border-radius: var(--r-md);
+  background: var(--info-soft); color: var(--text); font-size: 13.5px; line-height: 1.45;
+}
+.sync-bar > svg { flex: none; margin-top: 2px; color: var(--info); }
+.sync-bar > span, .sync-bar > div { flex: 1; min-width: 0; }
+.sync-bar p { margin: 4px 0 0; color: var(--text-2); }
+.sync-bar button { flex: none; background: none; border: 0; color: inherit; cursor: pointer; padding: 2px; }
+.sync-bar.offline { border-color: var(--warning-line); background: var(--warning-soft); }
+.sync-bar.offline > svg { color: var(--warning); }
+.sync-bar.failed { border-color: var(--danger-line); background: var(--danger-soft); }
+.sync-bar.failed > svg { color: var(--danger); }
+.auth-card .sync-bar { margin: 0 0 14px; }
+.install-btn { height: 38px; padding: 0 12px; gap: 6px; white-space: nowrap; }
+.install-login { margin-bottom: 12px; }
+.install-steps { margin: 0 0 14px; padding-left: 20px; display: grid; gap: 8px; line-height: 1.5; }
+@media (max-width: 860px) {
+  .sync-bar { margin: 10px 16px 0; }
+  .install-btn span { display: none; }
+  .install-btn { width: 38px; padding: 0; justify-content: center; }
+}
+.live-pill { white-space: nowrap; }

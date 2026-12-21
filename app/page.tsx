@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Activity, AlertTriangle, ArrowRight, BarChart3, Check, ChefHat,
+  Activity, AlertTriangle, CloudOff, CloudUpload, Download, ArrowRight, BarChart3, Check, ChefHat,
   ChevronDown, CircleDollarSign, Clock3, Coffee, Command, CornerDownLeft, CreditCard,
   LogOut, Minus, Moon, Nfc, Package, PanelLeftClose, PanelLeftOpen, Pencil, Plus, Printer, RefreshCw, Search,
   Settings, ShieldCheck, ShoppingBag, ShoppingCart, Sun, Table2, Trash2, Users, Utensils, Wallet, X, Zap
 } from "lucide-react";
+import { AuthError, NetworkError, dismissFailed, enqueue, flushQueue, getFailed, getQueue, uuid, type FailedOp, type QueuedOp } from "./offline";
 
 type AnyRow = Record<string, any>;
 type Tab = "pos" | "kitchen" | "cashier" | "reports" | "manage";
@@ -20,8 +21,12 @@ const statusTone = (status:string) => status==="ready"?"ready":status==="cooking
 const ageLabel = (value?:string) => { if(!value)return "Just now"; const mins=Math.max(0,Math.floor((Date.now()-new Date(value).getTime())/60000)); return mins<1?"Just now":mins<60?`${mins} min ago`:`${Math.floor(mins/60)}h ${mins%60}m`; };
 
 async function api(path:string, options:RequestInit={}) {
-  const response = await fetch("/api/"+path,{...options,headers:{"Content-Type":"application/json",...(options.headers||{})},cache:"no-store"});
+  let response:Response;
+  try{response = await fetch("/api/"+path,{...options,headers:{"Content-Type":"application/json",...(options.headers||{})},cache:"no-store"});}
+  catch{throw new NetworkError();}
   const data = await response.json().catch(()=>({error:"The server returned an unreadable response."}));
+  if (response.status===401) throw new AuthError(data.error || "Sign in to continue.");
+  if (response.status>=502&&response.status<=504) throw new NetworkError("The server is unreachable right now.");
   if (!response.ok) throw new Error(data.error || "Something went wrong.");
   return data;
 }
@@ -34,11 +39,22 @@ const roleName=(role:string)=>role==="owner"?"Director":role==="admin"?"Admin":r
 function Button({children,onClick,kind="primary",disabled=false,className=""}:{children:React.ReactNode;onClick?:()=>void;kind?:"primary"|"ghost"|"soft"|"danger";disabled?:boolean;className?:string}){
   return <button disabled={disabled} className={"btn "+kind+" "+className} onClick={onClick}>{children}</button>
 }
+function InstallHelp({onClose}:{onClose:()=>void}){
+  const ua=typeof navigator!=="undefined"?navigator.userAgent:"";
+  const ios=/iphone|ipad|ipod/i.test(ua);
+  return <Modal title="Install Restora" subtitle="Works offline once installed" onClose={onClose}><div className="modal-body">
+    {ios?<ol className="install-steps"><li>Open this page in <b>Safari</b>.</li><li>Tap the <b>Share</b> button.</li><li>Choose <b>Add to Home Screen</b>, then <b>Add</b>.</li></ol>
+    :<ol className="install-steps"><li>Open this page in <b>Chrome</b> or <b>Edge</b>.</li><li>Open the browser menu (⋮) and choose <b>Install app</b> or <b>Add to Home screen</b>.</li><li>Open Restora from your home screen or desktop. Connect once so it can save everything for offline use.</li></ol>}
+    <p className="field-hint">After installing, sign in once while online. Orders, kitchen updates and payments then keep working without internet and upload automatically when you reconnect.</p>
+    <div className="form-actions"><Button onClick={onClose}>Got it</Button></div>
+  </div></Modal>
+}
 function Modal({title,subtitle,onClose,children,size,flush}:{title:string;subtitle?:string;onClose:()=>void;children:React.ReactNode;size?:"lg";flush?:boolean}){
   useEffect(()=>{const onKey=(e:KeyboardEvent)=>{if(e.key==="Escape")onClose()};window.addEventListener("keydown",onKey);return()=>window.removeEventListener("keydown",onKey)},[onClose]);
   return <div className="modal-backdrop" onMouseDown={(e)=>{if(e.target===e.currentTarget)onClose()}}><section className={"modal "+(size||"")} role="dialog" aria-modal="true" aria-label={title}><div className="modal-head"><div><h2>{title}</h2>{subtitle&&<p>{subtitle}</p>}</div><button className="icon-btn" onClick={onClose} aria-label="Close dialog"><X size={18}/></button></div><div className={"modal-body"+(flush?" flush":"")}>{children}</div></section></div>
 }
 
+const sendOp=(op:QueuedOp)=>api(op.path,{method:op.method,body:op.body});
 const OFFLINE_KEY="restora-offline";
 function saveOffline(v:{boot:any;me:any;snap:any}){try{localStorage.setItem(OFFLINE_KEY,JSON.stringify(v))}catch{}}
 function saveOfflineSnap(snap:any){try{const raw=localStorage.getItem(OFFLINE_KEY);if(!raw)return;const v=JSON.parse(raw);v.snap=snap;localStorage.setItem(OFFLINE_KEY,JSON.stringify(v))}catch{}}
@@ -50,6 +66,15 @@ export default function Home(){
   const [needsSetup,setNeedsSetup]=useState(false);
   const [session,setSession]=useState<AnyRow|null>(null);
   const [data,setData]=useState<AnyRow|null>(null);
+  const [pending,setPending]=useState(0);
+  const [failedOps,setFailedOps]=useState<FailedOp[]>([]);
+  const [syncing,setSyncing]=useState(false);
+  const [installEvent,setInstallEvent]=useState<any>(null);
+  const [installed,setInstalled]=useState(false);
+  const [installHelp,setInstallHelp]=useState(false);
+  const restaurantIdRef=useRef<string|undefined>(undefined);
+  const sessionRef=useRef<any>(null);
+  const refreshRef=useRef<(()=>void)|null>(null);
   const [tab,setTab]=useState<Tab>("pos");
   const [loading,setLoading]=useState(true);
   const [connectionStatus,setConnectionStatus]=useState<"connected"|"offline">("connected");
@@ -102,7 +127,10 @@ export default function Home(){
     try{
       const [boot,me]=await Promise.all([api("bootstrap"),api("me")]);
       setConfigured(true);setNeedsSetup(!!boot.needsSetup);setSession(me.user||null);setTab(me.user?.role==="kitchen"?"kitchen":"pos");setConnectionStatus("connected");
-      if(me.user){const snap=await api("snapshot");setData(snap);saveOffline({boot,me,snap})}
+      if(me.user){
+        if(getQueue().length){try{await flushQueue(sendOp,loadOffline()?.snap?.restaurant?.id)}catch{}}
+        const snap=await api("snapshot");setData(snap);saveOffline({boot,me,snap})
+      }
       else{setData(null);clearOffline()}
       setError("");
     }catch(e){
@@ -120,13 +148,49 @@ export default function Home(){
 
   const refresh=useCallback(async()=>{
     if(!session)return;
-    try{const fresh=await api("snapshot");setData(fresh);saveOfflineSnap(fresh);if(fresh.user)setSession(fresh.user);setConnectionStatus("connected");setError("")}
-    catch(e){const message=e instanceof Error?e.message:"Unable to refresh.";setError(message);if(message.toLowerCase().includes("access has been disabled")||message.toLowerCase().includes("sign in to continue")){setConnectionStatus("connected");clearOffline();setSession(null);setData(null);setTab("pos");}else setConnectionStatus("offline");}
+    try{
+      if(getQueue().length){
+        setSyncing(true);
+        const r=await flushQueue(sendOp,restaurantIdRef.current);
+        setSyncing(false);
+        if(r.synced)setNotice(r.synced===1?"1 offline change synced.":r.synced+" offline changes synced.");
+        if(r.blocked==="network")throw new NetworkError();
+        if(r.blocked==="auth")throw new AuthError();
+      }
+      const fresh=await api("snapshot");
+      if(getQueue().length===0){setData(fresh);saveOfflineSnap(fresh)}
+      if(fresh.user)setSession(fresh.user);
+      setConnectionStatus("connected");setError("");
+    }catch(e){
+      setSyncing(false);
+      if(e instanceof NetworkError){setConnectionStatus("offline");return}
+      const message=e instanceof Error?e.message:"Unable to refresh.";
+      if(e instanceof AuthError||message.toLowerCase().includes("access has been disabled")||message.toLowerCase().includes("sign in to continue")){
+        setConnectionStatus("connected");clearOffline();setSession(null);setData(null);setTab("pos");setError(getQueue().length?"Your session expired. Sign in again to upload your offline changes.":message);
+      }else{setError(message);setConnectionStatus("offline")}
+    }
   },[session]);
 
-  useEffect(()=>{const goOnline=()=>{loadBootstrap()};const goOffline=()=>setConnectionStatus("offline");window.addEventListener("online",goOnline);window.addEventListener("offline",goOffline);return()=>{window.removeEventListener("online",goOnline);window.removeEventListener("offline",goOffline)}},[loadBootstrap]);
+  useEffect(()=>{
+    const goOnline=()=>{if(sessionRef.current)refreshRef.current?.();else loadBootstrap()};
+    const goOffline=()=>setConnectionStatus("offline");
+    const wake=()=>{if(document.visibilityState==="visible"&&sessionRef.current)refreshRef.current?.()};
+    const sync=()=>{setPending(getQueue().length);setFailedOps(getFailed())};
+    const beforeInstall=(e:Event)=>{e.preventDefault();setInstallEvent(e)};
+    const didInstall=()=>{setInstalled(true);setInstallEvent(null)};
+    sync();
+    try{if(window.matchMedia("(display-mode: standalone)").matches||(navigator as any).standalone)setInstalled(true)}catch{}
+    window.addEventListener("online",goOnline);window.addEventListener("offline",goOffline);window.addEventListener("restora-queue",sync);
+    window.addEventListener("beforeinstallprompt",beforeInstall);window.addEventListener("appinstalled",didInstall);document.addEventListener("visibilitychange",wake);
+    return()=>{window.removeEventListener("online",goOnline);window.removeEventListener("offline",goOffline);window.removeEventListener("restora-queue",sync);window.removeEventListener("beforeinstallprompt",beforeInstall);window.removeEventListener("appinstalled",didInstall);document.removeEventListener("visibilitychange",wake)};
+  },[loadBootstrap]);
+  useEffect(()=>{sessionRef.current=session;refreshRef.current=refresh;restaurantIdRef.current=data?.restaurant?.id},[session,refresh,data]);
 
-  useEffect(()=>{loadBootstrap();if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js").catch(()=>{});},[loadBootstrap]);
+  useEffect(()=>{loadBootstrap();if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js").then(()=>navigator.serviceWorker.ready).then(reg=>{
+      // Make sure everything this page already loaded is stored for offline use.
+      const urls=performance.getEntriesByType("resource").map(r=>r.name).filter(u=>u.startsWith(location.origin)&&!u.includes("/api/"));
+      reg.active?.postMessage({type:"CACHE_URLS",urls:[location.pathname,...urls]});
+    }).catch(()=>{});},[loadBootstrap]);
   useEffect(()=>{const tap=(event:PointerEvent)=>{const target=event.target as HTMLElement|null;if(target?.closest("button,a,[role=button]")&&"vibrate" in navigator)navigator.vibrate?.(7)};document.addEventListener("pointerdown",tap,{passive:true});return()=>document.removeEventListener("pointerdown",tap)},[]);
   useEffect(()=>{if(!session)return;const timer=window.setInterval(refresh,5000);return()=>window.clearInterval(timer)},[session,refresh]);
   useEffect(()=>{if(!notice)return;const timer=window.setTimeout(()=>setNotice(""),2800);return()=>window.clearTimeout(timer)},[notice]);
@@ -200,8 +264,27 @@ export default function Home(){
   useEffect(()=>{if(session&&!currentTabAllowed)setTab(firstAvailableTab)},[session,currentTabAllowed,firstAvailableTab]);
 
   const notify=(message:string)=>setNotice(message);
-  const logout=async()=>{try{await api("auth/logout",{method:"POST",body:"{}"})}catch{}clearOffline();setSession(null);setData(null);setTab("pos");setCart([]);};
+  const patchData=(fn:(d:AnyRow)=>AnyRow)=>setData(d=>{if(!d)return d;const next=fn(d);saveOfflineSnap(next);return next});
+  /** Runs a change online when possible; otherwise stores it on this device (and updates the screen) to sync later. */
+  const runOrQueue=async(op:{path:string;method:"POST"|"PATCH"|"DELETE";body:string;label:string},optimistic:()=>AnyRow):Promise<{result:AnyRow;queued:boolean}>=>{
+    if(navigator.onLine!==false&&getQueue().length===0){
+      try{return {result:await api(op.path,{method:op.method,body:op.body}),queued:false}}
+      catch(e){if(!(e instanceof NetworkError))throw e}
+    }
+    enqueue({...op,restaurantId:data?.restaurant?.id||restaurantIdRef.current||""});
+    const result=optimistic();
+    if(navigator.onLine!==false)window.setTimeout(()=>refreshRef.current?.(),400);
+    return {result,queued:true};
+  };
+  const installApp=async()=>{
+    if(installEvent){installEvent.prompt();try{await installEvent.userChoice}catch{}setInstallEvent(null)}
+    else setInstallHelp(true);
+  };
+  const logout=async()=>{
+    if(getQueue().length&&!window.confirm("You have "+getQueue().length+" change(s) not yet uploaded. They stay saved on this device and upload after you sign in again while online. Sign out now?"))return;
+    try{await api("auth/logout",{method:"POST",body:"{}"})}catch{}clearOffline();setSession(null);setData(null);setTab("pos");setCart([]);};
   const finishSignIn=async(r:AnyRow)=>{
+    if(getQueue().length){try{await flushQueue(sendOp)}catch{}}
     const fresh=await api("snapshot");setSession(fresh.user||r.user);setData(fresh);setTab((fresh.user||r.user).role==="kitchen"?"kitchen":"pos");setConnectionStatus("connected");setNfcListening(false);setNfcMessage("");notify("Welcome back, "+(r.user?.name||"team member"));
   };
   const signIn=async()=>{
@@ -276,15 +359,42 @@ export default function Home(){
     if(!cart.length)return;
     setBusy(true);
     try{
-      const payload={tableId:selectedTable,orderType,customerName:customer,note:orderNote,items:cart.map(i=>({productId:i.productId,qty:i.qty,plate:i.plate,note:i.note}))};
-      const r=editingOrderId?await api("orders/"+editingOrderId+"/items",{method:"POST",body:JSON.stringify({items:payload.items,note:orderNote})}):await api("orders",{method:"POST",body:JSON.stringify(payload)});
-      setModal(null);setCart([]);setEditingOrderId(null);await refresh();notify(isRestaurant?(editingOrderId?"Items added to the order.":"Order sent to kitchen."):(editingOrderId?"Items added to the sale.":"Sale saved. Ready for checkout."));setActiveOrder(r.order);if(!isRestaurant)setTab("cashier");
+      const now=new Date().toISOString();
+      const lines=cart.map(i=>({id:uuid(),productId:i.productId,qty:i.qty,plate:i.plate,note:i.note}));
+      const localItems=cart.map((i,n)=>({id:lines[n].id,productId:i.productId,name:i.name,price:i.price,qty:i.qty,note:i.note,status:"pending",plate:i.plate,paid:false}));
+      const label=editingOrderId?"Add items to an order":"New order";
+      let r:AnyRow,queued=false;
+      if(editingOrderId){
+        const id=editingOrderId;
+        ({result:r,queued}=await runOrQueue({path:"orders/"+id+"/items",method:"POST",body:JSON.stringify({items:lines,note:orderNote}),label},()=>{
+          patchData(d=>({...d,orders:d.orders.map((o:AnyRow)=>o.id===id?{...o,note:orderNote||o.note,updated_at:now,items:[...o.items,...localItems]}:o)}));
+          return {order:{id}};
+        }));
+      }else{
+        const orderId=uuid();
+        const payload={id:orderId,tableId:selectedTable,orderType,customerName:customer,note:orderNote,items:lines};
+        ({result:r,queued}=await runOrQueue({path:"orders",method:"POST",body:JSON.stringify(payload),label},()=>{
+          const table=(data?.tables||[]).find((t:AnyRow)=>t.id===selectedTable);
+          const order={id:orderId,table_id:selectedTable||null,table_label:table?.label||null,order_type:orderType,customer_name:customer,note:orderNote,status:"open",created_at:now,updated_at:now,items:localItems};
+          patchData(d=>({...d,orders:[order,...d.orders]}));
+          return {order};
+        }));
+      }
+      setModal(null);setCart([]);setEditingOrderId(null);if(!queued)await refresh();
+      notify(queued?"Saved on this device. It will sync when you're back online.":isRestaurant?(editingOrderId?"Items added to the order.":"Order sent to kitchen."):(editingOrderId?"Items added to the sale.":"Sale saved. Ready for checkout."));
+      setActiveOrder(r.order);if(!isRestaurant)setTab("cashier");
     }catch(e){setError(e instanceof Error?e.message:"Could not send order.");}
     finally{setBusy(false)}
   };
   const updateItem=async(itemId:string,status:string)=>{
-    try{await api("items/"+itemId,{method:"PATCH",body:JSON.stringify({status})});await refresh();notify(status==="ready"?"Dish marked ready.":"Kitchen ticket updated.");}
-    catch(e){setError(e instanceof Error?e.message:"Could not update item.")}
+    try{
+      const {queued}=await runOrQueue({path:"items/"+itemId,method:"PATCH",body:JSON.stringify({status}),label:"Kitchen ticket update"},()=>{
+        patchData(d=>({...d,orders:d.orders.map((o:AnyRow)=>({...o,items:o.items.map((it:AnyRow)=>it.id===itemId?{...it,status}:it)}))}));
+        return {};
+      });
+      if(!queued)await refresh();
+      notify(queued?"Saved on this device. It will sync when you're back online.":status==="ready"?"Dish marked ready.":"Kitchen ticket updated.");
+    }catch(e){setError(e instanceof Error?e.message:"Could not update item.")}
   };
   const openPayment=(order:Order)=>{
     const ids=unpaid(order).map(i=>i.id);
@@ -309,9 +419,20 @@ export default function Home(){
     if(!activeOrder||!payItems.length)return;
     setBusy(true);setError("");
     try{
-      const r=await api("payments",{method:"POST",body:JSON.stringify({orderId:activeOrder.id,itemIds:payItems,cash:payValues.cash,transfer:payValues.transfer,pos:payValues.pos,discount:payValues.discount,tip:payValues.tip})});
-      setPayReceipt({order:activeOrder,payment:r.payment,items:activeOrder.items.filter(i=>payItems.includes(i.id)),restaurant});
-      setModal("receipt");await refresh();notify("Payment recorded successfully.");
+      const order=activeOrder,itemIds=[...payItems],paymentId=uuid();
+      const body={id:paymentId,orderId:order.id,itemIds,cash:payValues.cash,transfer:payValues.transfer,pos:payValues.pos,discount:payValues.discount,tip:payValues.tip};
+      const {result:r,queued}=await runOrQueue({path:"payments",method:"POST",body:JSON.stringify(body),label:"Payment for "+(order.table_label||order.customer_name||"an order")},()=>{
+        const breakdown={Cash:Math.max(0,Number(payValues.cash)||0),Transfer:Math.max(0,Number(payValues.transfer)||0),POS:Math.max(0,Number(payValues.pos)||0)};
+        const payment={id:paymentId,createdAt:new Date().toISOString(),subtotal:selectedPaymentSubtotal,discount:paymentDiscount,tip:paymentTip,tax:paymentTax,service:paymentService,due:paymentDue,breakdown};
+        patchData(d=>{
+          const orders=d.orders.map((o:AnyRow)=>o.id===order.id?{...o,items:o.items.map((it:AnyRow)=>itemIds.includes(it.id)?{...it,paid:true}:it)}:o).filter((o:AnyRow)=>o.items.some((it:AnyRow)=>!it.paid));
+          const sales=d.sales?{...d.sales,total:Number(d.sales.total)+paymentDue,count:Number(d.sales.count)+1,cash:Number(d.sales.cash)+breakdown.Cash,transfer:Number(d.sales.transfer)+breakdown.Transfer,pos:Number(d.sales.pos)+breakdown.POS}:d.sales;
+          return {...d,orders,sales};
+        });
+        return {payment};
+      });
+      setPayReceipt({order,payment:r.payment,items:order.items.filter(i=>itemIds.includes(i.id)),restaurant});
+      setModal("receipt");if(!queued)await refresh();notify(queued?"Payment saved on this device. It will sync when you're back online.":"Payment recorded successfully.");
     }catch(e){setError(e instanceof Error?e.message:"Payment could not be recorded.");}
     finally{setBusy(false)}
   };
@@ -332,7 +453,15 @@ export default function Home(){
   const cancelOrder=async(id:string)=>{
     if(!window.confirm("Cancel all unpaid items in this order? Any items already paid will remain in the payment history."))return;
     setBusy(true);setError("");
-    try{const result=await api("orders/"+id+"/cancel",{method:"POST",body:"{}"});await refresh();notify(result.cancelledItems+" unpaid "+(result.cancelledItems===1?"item":"items")+" cancelled. The table or stock reservation has been released.");}
+    try{
+      const {result,queued}=await runOrQueue({path:"orders/"+id+"/cancel",method:"POST",body:"{}",label:"Cancel an order"},()=>{
+        const target=(data?.orders||[]).find((o:AnyRow)=>o.id===id);
+        patchData(d=>({...d,orders:d.orders.filter((o:AnyRow)=>o.id!==id)}));
+        return {cancelledItems:target?target.items.filter((i:AnyRow)=>!i.paid).length:0};
+      });
+      if(!queued)await refresh();
+      notify(queued?"Cancellation saved on this device. It will sync when you're back online.":result.cancelledItems+" unpaid "+(result.cancelledItems===1?"item":"items")+" cancelled. The table or stock reservation has been released.");
+    }
     catch(e){setError(e instanceof Error?e.message:"Could not cancel this order.");}
     finally{setBusy(false)}
   };
@@ -517,6 +646,8 @@ export default function Home(){
         <span className="eyebrow">Workspace sign-in</span>
         <h1>Welcome back</h1>
         <p className="lead">Sign in with the account created for your business. Restora opens the tools assigned to your role.</p>
+        {pending>0&&<div className="sync-bar" role="status"><CloudUpload size={17}/><span>{pending} offline change{pending===1?"":"s"} saved on this device. Sign in while online to upload {pending===1?"it":"them"}.</span></div>}
+        {!installed&&<button type="button" className="btn soft full install-login" onClick={installApp}><Download size={17}/>Install app for offline use</button>}
         <button type="button" className="nfc-btn" onClick={startNfcLogin} disabled={busy||nfcListening}>
           <Nfc size={20}/>
           <span><b>{nfcListening?"Waiting for card…":"Tap staff NFC card"}</b><small>{nfcListening?"Hold the card near the back of this phone":"Sign in without typing a username or PIN"}</small></span>
@@ -573,7 +704,7 @@ export default function Home(){
       <nav className="nav-links" aria-label="Main navigation">{nav.map(item=>{const Icon=item.icon;return <button key={item.id} title={item.label} className={"side-link "+(tab===item.id?"active":"")} onClick={()=>setTab(item.id)}><Icon size={19}/><span className="side-label">{item.label}</span>{item.id==="kitchen"&&readyCount>0&&<em>{readyCount}</em>}</button>})}</nav>
       <div className="nav-bottom">
         <button className="side-link" onClick={toggleSidebar} title={collapsed?"Expand sidebar":"Collapse sidebar"}>{collapsed?<PanelLeftOpen size={19}/>:<PanelLeftClose size={19}/>}<span className="side-label">Collapse</span></button>
-        <div className={"connection "+(connectionStatus==="connected"?"":"offline")}><i/><span>{connectionStatus==="connected"?"Connected":"Connection interrupted"}</span></div>
+        <div className={"connection "+(connectionStatus==="connected"?"":"offline")}><i/><span>{connectionStatus==="connected"?"Connected":"Offline · saving on this device"}</span></div>
         <div className="user-chip"><div className="avatar">{String(session.name||"U").slice(0,1).toUpperCase()}</div><div><b>{session.name}</b><small>{roleLabel} · {restaurant.name||businessTypeLabel}</small></div><button title="Sign out" onClick={logout}><LogOut size={17}/></button></div>
       </div>
     </aside>
@@ -584,7 +715,8 @@ export default function Home(){
         <div className="breadcrumb"><span>{restaurant.name||businessTypeLabel}</span><span className="breadcrumb-slash">/</span><b>{currentNav?.label||"Orders"}</b></div>
         <div className="top-actions">
           <button className="cmd-trigger" onClick={()=>{setCmdOpen(true);setCmdQuery("");setCmdIndex(0)}} aria-label="Search and commands"><Search size={16}/><span>Search or jump to…</span><span className="kbd-group"><kbd className="kbd">⌘</kbd><kbd className="kbd">K</kbd></span></button>
-          <span className={"live-pill "+(connectionStatus==="connected"?"":"offline")}><i/>{connectionStatus==="connected"?"Live":"Reconnecting"}</span>
+          <span className={"live-pill "+(connectionStatus==="connected"&&!pending?"":"offline")}><i/>{syncing?"Syncing…":connectionStatus==="connected"?(pending?pending+" to sync":"Live"):(pending?"Offline · "+pending+" saved":"Offline")}</span>
+          {!installed&&<button className="btn soft install-btn" onClick={installApp} title="Install the app to use it offline"><Download size={16}/><span>Install app</span></button>}
           <button className="icon-btn refresh-btn" onClick={refresh} title="Refresh workspace" aria-label="Refresh workspace"><RefreshCw size={17}/></button>
           <button className="icon-btn theme-toggle" onClick={toggleTheme} title="Switch theme" aria-label="Switch theme">{theme==="dark"?<Sun size={17}/>:<Moon size={17}/>}</button>
           <div className="menu-wrap">
@@ -593,12 +725,16 @@ export default function Home(){
               <div className="menu-head"><div className="avatar">{String(session.name||"U").slice(0,1).toUpperCase()}</div><div><b>{session.name}</b><small>{roleLabel} · {restaurant.name||businessTypeLabel}</small></div></div>
               <button className="menu-item" role="menuitem" onClick={()=>{toggleTheme();setMenuOpen(false)}}>{theme==="dark"?<Sun size={17}/>:<Moon size={17}/>}{theme==="dark"?"Light theme":"Dark theme"}</button>
               <button className="menu-item" role="menuitem" onClick={()=>{refresh();setMenuOpen(false)}}><RefreshCw size={17}/>Refresh workspace</button>
+              {!installed&&<button className="menu-item" role="menuitem" onClick={()=>{setMenuOpen(false);installApp()}}><Download size={17}/>Install app for offline use</button>}
               <button className="menu-item danger" role="menuitem" onClick={()=>{setMenuOpen(false);logout()}}><LogOut size={17}/>Sign out</button>
             </div>}
           </div>
         </div>
       </header>
 
+      {connectionStatus==="offline"&&<div className="sync-bar offline" role="status"><CloudOff size={17}/><span>You're offline. You can keep taking orders, updating the kitchen and collecting payments — everything is saved on this device and uploads automatically when you reconnect.</span></div>}
+      {connectionStatus==="connected"&&pending>0&&<div className="sync-bar" role="status"><CloudUpload size={17}/><span>{syncing?"Uploading":"Waiting to upload"} {pending} offline change{pending===1?"":"s"}…</span></div>}
+      {failedOps.length>0&&<div className="sync-bar failed" role="alert"><AlertTriangle size={17}/><div><b>{failedOps.length} offline change{failedOps.length===1?" was":"s were"} not accepted by the server</b>{failedOps.slice(0,4).map(f=><p key={f.id}>{f.label}: {f.error}{/must equal/i.test(f.error)?" Prices or tax changed while you were offline — collect this payment again from the Cashier.":""}</p>)}</div><button onClick={()=>dismissFailed()} aria-label="Dismiss"><X size={16}/></button></div>}
       {error&&<div className="alert-bar" role="alert"><span>{error}</span><button onClick={()=>setError("")} aria-label="Dismiss"><X size={16}/></button></div>}
 
       {tab==="pos"&&<section className="page">
@@ -815,6 +951,7 @@ export default function Home(){
     <nav className="mobile-nav" aria-label="Main navigation">{nav.map(item=>{const Icon=item.icon;return <button key={item.id} className={tab===item.id?"active":""} onClick={()=>setTab(item.id)}><span className="mobile-nav-icon"><Icon size={21}/>{item.id==="kitchen"&&readyCount>0&&<i>{readyCount}</i>}</span><span className="mobile-nav-label">{item.label}</span></button>})}</nav>
 
     {notice&&<div className="toast" role="status"><Check size={16}/>{notice}</div>}
+    {installHelp&&<InstallHelp onClose={()=>setInstallHelp(false)}/>}
 
     {cmdOpen&&<div className="cmdk-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setCmdOpen(false)}}>
       <div className="cmdk" role="dialog" aria-modal="true" aria-label="Command palette">

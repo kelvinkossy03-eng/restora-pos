@@ -1,4 +1,4 @@
-const VERSION = "v2";
+const VERSION = "v3";
 const SHELL_CACHE = "restora-shell-" + VERSION;
 const ASSET_CACHE = "restora-assets-" + VERSION;
 const SHELL = ["/", "/manifest.json", "/icon.svg", "/offline.html"];
@@ -59,4 +59,14 @@ self.addEventListener("fetch", event => {
       })
     );
   }
+});
+
+// The page tells us which files it already loaded (they arrived before this worker took control),
+// so the installed app has everything it needs to start with no connection.
+self.addEventListener("message", event => {
+  if (!event.data || event.data.type !== "CACHE_URLS") return;
+  const urls = (event.data.urls || []).filter(u => { try { return new URL(u, self.location.origin).origin === self.location.origin; } catch { return false; } });
+  event.waitUntil(
+    caches.open(ASSET_CACHE).then(cache => Promise.all(urls.map(u => cache.match(u).then(hit => hit || cache.add(u).catch(() => {})))))
+  );
 });

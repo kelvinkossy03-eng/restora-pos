@@ -19,6 +19,9 @@ const audit = async (auth: Auth, action: string, entity: string, entityId = "", 
   }
 };
 
+const UUID_RE=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const clientUuid=(v:unknown)=>typeof v==="string"&&UUID_RE.test(v)?v.toLowerCase():null;
+
 async function requireAuth(request: Request, roles?: string[]) {
   const session = await readSession(request) as Auth | null;
   if (!session) throw Object.assign(new Error("Sign in to continue."), { status: 401 });
@@ -196,6 +199,12 @@ async function postHandler(request: NextRequest, path: string[]) {
       const table=await query("SELECT t.id FROM restora_tables t JOIN restora_restaurants r ON r.id=t.restaurant_id WHERE t.id=$1 AND t.restaurant_id=$2 AND t.active=true AND r.business_type='restaurant' AND r.has_tables=true",[tableId,auth.restaurantId]);
       if(!table.rowCount)return fail("That table is not active in this business workspace.",400);
     }
+    const clientOrderId=clientUuid(data.id);
+    if(clientOrderId){
+      // Offline sync retry: if this order was already saved, return it instead of duplicating it.
+      const existing=await query("SELECT * FROM restora_orders WHERE id=$1 AND restaurant_id=$2",[clientOrderId,auth.restaurantId]);
+      if(existing.rowCount)return json({ ok:true,order:existing.rows[0],duplicate:true },200);
+    }
     const result = await transaction(async (client) => {
       if (tableId) {
         // Serialize new orders for this table so two staff members cannot open
@@ -205,7 +214,7 @@ async function postHandler(request: NextRequest, path: string[]) {
         const existingOrder = await client.query("SELECT id FROM restora_orders WHERE restaurant_id=$1 AND table_id=$2 AND closed_at IS NULL LIMIT 1 FOR UPDATE", [auth.restaurantId,tableId]);
         if (existingOrder.rowCount) throw Object.assign(new Error("This table already has an open order. Open the existing order instead of creating another."),{status:409});
       }
-      const order = await client.query("INSERT INTO restora_orders (restaurant_id,table_id,order_type,customer_name,note,created_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *", [auth.restaurantId,tableId,orderType,String(data.customerName || ""),String(data.note || ""),auth.id]);
+      const order = await client.query("INSERT INTO restora_orders (id,restaurant_id,table_id,order_type,customer_name,note,created_by) VALUES (COALESCE($7::uuid,gen_random_uuid()),$1,$2,$3,$4,$5,$6) RETURNING *", [auth.restaurantId,tableId,orderType,String(data.customerName || ""),String(data.note || ""),auth.id,clientOrderId]);
       for (const item of items) {
         const product = await client.query("SELECT p.id,p.name,p.price,p.available,p.track_stock,p.stock_qty,p.expires_on,(p.expires_on IS NOT NULL AND p.expires_on < (now() AT TIME ZONE 'Africa/Lagos')::date) AS expired,COALESCE((SELECT sum(i.qty) FROM restora_order_items i JOIN restora_orders o ON o.id=i.order_id WHERE i.product_id=p.id AND o.restaurant_id=$2 AND o.closed_at IS NULL AND i.paid=false),0) AS reserved_qty FROM restora_products p WHERE p.id=$1 AND p.restaurant_id=$2 FOR UPDATE OF p", [item.productId,auth.restaurantId]);
         if (!product.rowCount || !product.rows[0].available) throw Object.assign(new Error("One of the selected items is no longer available."),{status:409});
@@ -213,7 +222,7 @@ async function postHandler(request: NextRequest, path: string[]) {
         if(product.rows[0].expired)throw Object.assign(new Error(product.rows[0].name+" is past its expiry date and cannot be sold."),{status:409});
         const requestedQty=Math.max(1,Number(item.qty)||1);
         if(product.rows[0].track_stock&&Number(product.rows[0].stock_qty)-Number(product.rows[0].reserved_qty)<requestedQty)throw Object.assign(new Error(product.rows[0].name+" does not have enough available stock."),{status:409});
-        await client.query("INSERT INTO restora_order_items (order_id,product_id,name,price,qty,note,plate,status) VALUES ($1,$2,$3,$4,$5,$6,$7,'pending')", [order.rows[0].id,product.rows[0].id,product.rows[0].name,product.rows[0].price,requestedQty,String(item.note||""),Math.max(1,Number(item.plate)||1)]);
+        await client.query("INSERT INTO restora_order_items (id,order_id,product_id,name,price,qty,note,plate,status) VALUES (COALESCE($8::uuid,gen_random_uuid()),$1,$2,$3,$4,$5,$6,$7,'pending')", [order.rows[0].id,product.rows[0].id,product.rows[0].name,product.rows[0].price,requestedQty,String(item.note||""),Math.max(1,Number(item.plate)||1),clientUuid(item.id)]);
       }
       return order.rows[0];
     });
@@ -240,12 +249,14 @@ async function postHandler(request: NextRequest, path: string[]) {
       const order = await client.query("SELECT id FROM restora_orders WHERE id=$1 AND restaurant_id=$2 AND closed_at IS NULL FOR UPDATE", [path[1],auth.restaurantId]);
       if (!order.rowCount) throw Object.assign(new Error("This order is already closed or does not exist."),{status:409});
       for (const item of items) {
+        const knownId=clientUuid(item.id);
+        if(knownId&&(await client.query("SELECT 1 FROM restora_order_items WHERE id=$1 AND order_id=$2",[knownId,path[1]])).rowCount)continue;
         const product = await client.query("SELECT p.id,p.name,p.price,p.available,p.track_stock,p.stock_qty,p.expires_on,(p.expires_on IS NOT NULL AND p.expires_on < (now() AT TIME ZONE 'Africa/Lagos')::date) AS expired,COALESCE((SELECT sum(i.qty) FROM restora_order_items i JOIN restora_orders o ON o.id=i.order_id WHERE i.product_id=p.id AND o.restaurant_id=$2 AND o.closed_at IS NULL AND i.paid=false),0) AS reserved_qty FROM restora_products p WHERE p.id=$1 AND p.restaurant_id=$2 FOR UPDATE OF p", [item.productId,auth.restaurantId]);
         if (!product.rowCount || !product.rows[0].available) throw Object.assign(new Error("One of the selected items is no longer available."),{status:409});
         if(product.rows[0].expired)throw Object.assign(new Error(product.rows[0].name+" is past its expiry date and cannot be sold."),{status:409});
         const requestedQty=Math.max(1,Number(item.qty)||1);
         if(product.rows[0].track_stock&&Number(product.rows[0].stock_qty)-Number(product.rows[0].reserved_qty)<requestedQty)throw Object.assign(new Error(product.rows[0].name+" does not have enough available stock."),{status:409});
-        await client.query("INSERT INTO restora_order_items (order_id,product_id,name,price,qty,note,plate,status) VALUES ($1,$2,$3,$4,$5,$6,$7,'pending')", [path[1],product.rows[0].id,product.rows[0].name,product.rows[0].price,requestedQty,String(item.note||""),Math.max(1,Number(item.plate)||1)]);
+        await client.query("INSERT INTO restora_order_items (id,order_id,product_id,name,price,qty,note,plate,status) VALUES (COALESCE($8::uuid,gen_random_uuid()),$1,$2,$3,$4,$5,$6,$7,'pending')", [path[1],product.rows[0].id,product.rows[0].name,product.rows[0].price,requestedQty,String(item.note||""),Math.max(1,Number(item.plate)||1),clientUuid(item.id)]);
       }
       await client.query("UPDATE restora_orders SET note=CASE WHEN $2='' THEN note ELSE $2 END,updated_at=now() WHERE id=$1", [path[1],String(data.note||"")]);
       return {id:path[1]};
@@ -259,6 +270,11 @@ async function postHandler(request: NextRequest, path: string[]) {
     const breakdown = { Cash:Math.max(0,Number(data.cash)||0), Transfer:Math.max(0,Number(data.transfer)||0), POS:Math.max(0,Number(data.pos)||0) };
     const tendered = breakdown.Cash + breakdown.Transfer + breakdown.POS;
     if (!data.orderId || !itemIds.length || tendered <= 0) return fail("Choose unpaid order items and enter a payment amount.");
+    const clientPaymentId=clientUuid(data.id);
+    if(clientPaymentId){
+      const prior=await query("SELECT id,created_at,amount,discount,tip,tax_amount,service_amount,breakdown FROM restora_payments WHERE id=$1 AND restaurant_id=$2",[clientPaymentId,auth.restaurantId]);
+      if(prior.rowCount){const r=prior.rows[0];return json({ok:true,duplicate:true,payment:{id:r.id,createdAt:r.created_at,subtotal:Number(r.amount),discount:Number(r.discount),tip:Number(r.tip),tax:Number(r.tax_amount),service:Number(r.service_amount),due:Number(r.amount),breakdown:r.breakdown}},200);}
+    }
     const result = await transaction(async (client) => {
       const found = await client.query("SELECT i.* FROM restora_order_items i JOIN restora_orders o ON o.id=i.order_id WHERE o.id=$1 AND o.restaurant_id=$2 AND o.closed_at IS NULL AND i.id=ANY($3::uuid[]) AND i.paid=false FOR UPDATE OF i", [data.orderId,auth.restaurantId,itemIds]);
       if (found.rowCount !== itemIds.length) throw Object.assign(new Error("Some selected items were already paid or no longer belong to this order."),{status:409});
@@ -273,7 +289,7 @@ async function postHandler(request: NextRequest, path: string[]) {
       const service=Math.round(taxableBase*serviceRate)/100;
       const due = Math.round((taxableBase+tax+service+tip)*100)/100;
       if (Math.abs(tendered-due) > 0.009) throw Object.assign(new Error("Payment must equal the selected items' total after discount, tax, service charge and tip. Amount due: "+due),{status:400});
-      const payment = await client.query("INSERT INTO restora_payments (restaurant_id,order_id,amount,method,breakdown,discount,tip,tax_amount,service_amount,reference,created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id,created_at", [auth.restaurantId,data.orderId,due,Object.entries(breakdown).filter((entry)=>entry[1]>0).map((entry)=>entry[0]).join("+"),JSON.stringify(breakdown),discount,tip,tax,service,String(data.reference||""),auth.id]);
+      const payment = await client.query("INSERT INTO restora_payments (id,restaurant_id,order_id,amount,method,breakdown,discount,tip,tax_amount,service_amount,reference,created_by) VALUES (COALESCE($12::uuid,gen_random_uuid()),$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id,created_at", [auth.restaurantId,data.orderId,due,Object.entries(breakdown).filter((entry)=>entry[1]>0).map((entry)=>entry[0]).join("+"),JSON.stringify(breakdown),discount,tip,tax,service,String(data.reference||""),auth.id,clientPaymentId]);
       let allocated=0;
       for (let index=0;index<found.rows.length;index++) {
         const item=found.rows[index];
