@@ -39,6 +39,12 @@ function Modal({title,subtitle,onClose,children,size,flush}:{title:string;subtit
   return <div className="modal-backdrop" onMouseDown={(e)=>{if(e.target===e.currentTarget)onClose()}}><section className={"modal "+(size||"")} role="dialog" aria-modal="true" aria-label={title}><div className="modal-head"><div><h2>{title}</h2>{subtitle&&<p>{subtitle}</p>}</div><button className="icon-btn" onClick={onClose} aria-label="Close dialog"><X size={18}/></button></div><div className={"modal-body"+(flush?" flush":"")}>{children}</div></section></div>
 }
 
+const OFFLINE_KEY="restora-offline";
+function saveOffline(v:{boot:any;me:any;snap:any}){try{localStorage.setItem(OFFLINE_KEY,JSON.stringify(v))}catch{}}
+function saveOfflineSnap(snap:any){try{const raw=localStorage.getItem(OFFLINE_KEY);if(!raw)return;const v=JSON.parse(raw);v.snap=snap;localStorage.setItem(OFFLINE_KEY,JSON.stringify(v))}catch{}}
+function loadOffline():{boot:any;me:any;snap:any}|null{try{const raw=localStorage.getItem(OFFLINE_KEY);return raw?JSON.parse(raw):null}catch{return null}}
+function clearOffline(){try{localStorage.removeItem(OFFLINE_KEY)}catch{}}
+
 export default function Home(){
   const [configured,setConfigured]=useState<boolean|null>(null);
   const [needsSetup,setNeedsSetup]=useState(false);
@@ -96,22 +102,29 @@ export default function Home(){
     try{
       const [boot,me]=await Promise.all([api("bootstrap"),api("me")]);
       setConfigured(true);setNeedsSetup(!!boot.needsSetup);setSession(me.user||null);setTab(me.user?.role==="kitchen"?"kitchen":"pos");setConnectionStatus("connected");
-      if(me.user) setData(await api("snapshot"));
-      else setData(null);
+      if(me.user){const snap=await api("snapshot");setData(snap);saveOffline({boot,me,snap})}
+      else{setData(null);clearOffline()}
       setError("");
     }catch(e){
-      setConfigured(false);
-      setConnectionStatus("offline");
-      setData(null);
-      setError(e instanceof Error?e.message:"Unable to connect.");
+      const message=e instanceof Error?e.message:"Unable to connect.";
+      const cached=loadOffline();
+      if(cached&&cached.me?.user&&!/sign in to continue|access has been disabled/i.test(message)){
+        // Offline launch: reopen the last synced workspace (read-only until the connection returns).
+        setConfigured(true);setNeedsSetup(false);setSession(cached.me.user);setTab(cached.me.user.role==="kitchen"?"kitchen":"pos");
+        setData(cached.snap);setConnectionStatus("offline");setError("You're offline. Showing the last synced data.");
+      }else{
+        setConfigured(false);setConnectionStatus("offline");setData(null);setError(message);
+      }
     }finally{setLoading(false)}
   },[]);
 
   const refresh=useCallback(async()=>{
     if(!session)return;
-    try{const fresh=await api("snapshot");setData(fresh);if(fresh.user)setSession(fresh.user);setConnectionStatus("connected");setError("")}
-    catch(e){const message=e instanceof Error?e.message:"Unable to refresh.";setError(message);if(message.toLowerCase().includes("access has been disabled")||message.toLowerCase().includes("sign in to continue")){setConnectionStatus("connected");setSession(null);setData(null);setTab("pos");}else setConnectionStatus("offline");}
+    try{const fresh=await api("snapshot");setData(fresh);saveOfflineSnap(fresh);if(fresh.user)setSession(fresh.user);setConnectionStatus("connected");setError("")}
+    catch(e){const message=e instanceof Error?e.message:"Unable to refresh.";setError(message);if(message.toLowerCase().includes("access has been disabled")||message.toLowerCase().includes("sign in to continue")){setConnectionStatus("connected");clearOffline();setSession(null);setData(null);setTab("pos");}else setConnectionStatus("offline");}
   },[session]);
+
+  useEffect(()=>{const goOnline=()=>{loadBootstrap()};const goOffline=()=>setConnectionStatus("offline");window.addEventListener("online",goOnline);window.addEventListener("offline",goOffline);return()=>{window.removeEventListener("online",goOnline);window.removeEventListener("offline",goOffline)}},[loadBootstrap]);
 
   useEffect(()=>{loadBootstrap();if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js").catch(()=>{});},[loadBootstrap]);
   useEffect(()=>{const tap=(event:PointerEvent)=>{const target=event.target as HTMLElement|null;if(target?.closest("button,a,[role=button]")&&"vibrate" in navigator)navigator.vibrate?.(7)};document.addEventListener("pointerdown",tap,{passive:true});return()=>document.removeEventListener("pointerdown",tap)},[]);
@@ -187,7 +200,7 @@ export default function Home(){
   useEffect(()=>{if(session&&!currentTabAllowed)setTab(firstAvailableTab)},[session,currentTabAllowed,firstAvailableTab]);
 
   const notify=(message:string)=>setNotice(message);
-  const logout=async()=>{try{await api("auth/logout",{method:"POST",body:"{}"})}catch{}setSession(null);setData(null);setTab("pos");setCart([]);};
+  const logout=async()=>{try{await api("auth/logout",{method:"POST",body:"{}"})}catch{}clearOffline();setSession(null);setData(null);setTab("pos");setCart([]);};
   const finishSignIn=async(r:AnyRow)=>{
     const fresh=await api("snapshot");setSession(fresh.user||r.user);setData(fresh);setTab((fresh.user||r.user).role==="kitchen"?"kitchen":"pos");setConnectionStatus("connected");setNfcListening(false);setNfcMessage("");notify("Welcome back, "+(r.user?.name||"team member"));
   };
