@@ -120,12 +120,35 @@ export default function Home(){
   const [shiftCounts,setShiftCounts]=useState({cash:"0",transfer:"0",pos:"0",note:""});
   const [theme,setTheme]=useState("dark");
   const [interfacePrefs,setInterfacePrefs]=useState({density:"comfortable",motion:"full",contrast:"soft",textSize:"normal",effects:"minimal"});
+  const [devicePolicy,setDevicePolicy]=useState({accessMode:"hybrid",allowPersonalDevices:true,allowSharedDevices:true,requirePinOnShared:true,nfcEnabled:true,idleLockMinutes:5,sessionTimeoutMinutes:480,deviceProfiles:[{name:"Waiter station",ownership:"dedicated",role:"waiter"},{name:"Shared cashier",ownership:"shared",role:"cashier"},{name:"Kitchen display",ownership:"shared",role:"kitchen"}],rolePreferences:{waiter:"fast",cashier:"balanced",kitchen:"large",manager:"balanced",admin:"balanced",owner:"balanced"} as Record<string,string>});
+  const [devicePolicyLoading,setDevicePolicyLoading]=useState(false);
+  const [devicePolicySaving,setDevicePolicySaving]=useState(false);
   useEffect(()=>{
     try{
       const saved=localStorage.getItem("restora-interface-preferences-v1");
       if(saved){const parsed=JSON.parse(saved);setInterfacePrefs({density:parsed.density==="compact"?"compact":"comfortable",motion:parsed.motion==="reduced"?"reduced":"full",contrast:parsed.contrast==="standard"?"standard":"soft",textSize:parsed.textSize==="large"?"large":parsed.textSize==="small"?"small":"normal",effects:parsed.effects==="standard"?"standard":"minimal"});}
     }catch{}
   },[]);
+  useEffect(()=>{
+    if(!session||modal!=="settings")return;
+    let cancelled=false;
+    setDevicePolicyLoading(true);
+    api("device-config").then(result=>{
+      if(cancelled||!result.policy)return;
+      const p=result.policy;
+      setDevicePolicy({accessMode:p.access_mode||"hybrid",allowPersonalDevices:p.allow_personal_devices!==false,allowSharedDevices:p.allow_shared_devices!==false,requirePinOnShared:p.require_pin_on_shared!==false,nfcEnabled:p.nfc_enabled!==false,idleLockMinutes:Number(p.idle_lock_minutes??5),sessionTimeoutMinutes:Number(p.session_timeout_minutes??480),deviceProfiles:Array.isArray(p.device_profiles)?p.device_profiles:[],rolePreferences:p.role_preferences&&typeof p.role_preferences==="object"?p.role_preferences:{}});
+    }).catch(e=>{if(!cancelled)setError(e instanceof Error?e.message:"Could not load device settings.")}).finally(()=>{if(!cancelled)setDevicePolicyLoading(false)});
+    return()=>{cancelled=true};
+  },[session,modal]);
+  const saveDevicePolicy=async()=>{
+    setDevicePolicySaving(true);setError("");
+    try{await api("device-config",{method:"POST",body:JSON.stringify(devicePolicy)});notify("Device and staff access policy saved.");}
+    catch(e){setError(e instanceof Error?e.message:"Could not save device policy.")}
+    finally{setDevicePolicySaving(false)}
+  };
+  const addDeviceProfile=()=>setDevicePolicy(p=>({...p,deviceProfiles:[...p.deviceProfiles,{name:"New station",ownership:"shared",role:"all"}]}));
+  const updateDeviceProfile=(index:number,key:string,value:string)=>setDevicePolicy(p=>({...p,deviceProfiles:p.deviceProfiles.map((profile:any,i:number)=>i===index?{...profile,[key]:value}:profile)}));
+  const removeDeviceProfile=(index:number)=>setDevicePolicy(p=>({...p,deviceProfiles:p.deviceProfiles.filter((_:any,i:number)=>i!==index)}));
   useEffect(()=>{
     if(typeof document==="undefined")return;
     document.documentElement.dataset.restoraDensity=interfacePrefs.density;
@@ -1151,7 +1174,31 @@ export default function Home(){
         {role!=="owner"&&<div className="settings-info"><ShieldCheck size={16}/><span>Only the Director can change business type, currency, tax, service charge or table-service configuration.</span></div>}
       </section>
       {settingsForm.businessType==="restaurant"&&<section className="settings-section"><div className="settings-section-heading"><span>04 / KITCHEN WORKFLOW</span><b>How food is prepared and tickets are received</b><small>Choose the workflow that matches your kitchen. You can change it later.</small></div><div className="form-grid"><label>Food preparation style<select disabled={role!=="owner"} value={settingsForm.prepMode} onChange={e=>setSettingsForm({...settingsForm,prepMode:e.target.value})}><option value="made_to_order">Prepare after each order</option><option value="pre_prepared">Food is already prepared and held ready</option></select><small className="field-hint">Pre-prepared orders appear ready for the waiter to collect. Made-to-order tickets start as new.</small></label><label>Kitchen ticket destination<select disabled={role!=="owner"} value={settingsForm.kitchenOutput} onChange={e=>setSettingsForm({...settingsForm,kitchenOutput:e.target.value})}><option value="screen">Kitchen screen / live queue</option><option value="printer">Bluetooth thermal printer</option></select><small className="field-hint">Printer mode opens the device print dialog. Pair the thermal printer with the waiter device and select it there.</small></label></div><div className="settings-info"><Printer size={16}/><span>Printer tickets are grouped by each menu item’s Preparation station (for example, Kitchen or Bar). The browser print dialog is used because Bluetooth printer pairing is managed by the device.</span></div>{role!=="owner"&&<div className="settings-info"><ShieldCheck size={16}/><span>Only the Director can change kitchen workflow settings.</span></div>}</section>}
-      <section className="settings-section"><div className="settings-section-heading"><span>06 / WORKSPACE EXPERIENCE</span><b>Display and comfort</b><small>These preferences are saved on this device and do not change business records or other staff devices.</small></div>
+      <section className="settings-section device-policy-section"><div className="settings-section-heading"><span>06 / DEVICES & STAFF ACCESS</span><b>Choose how every employee uses Restora</b><small>Set deployment model, shared-device sign-in, automatic locking and station profiles. Only the Director can save these business-wide rules.</small></div>
+        {devicePolicyLoading?<div className="settings-info"><LoaderCircle size={16}/><span>Loading device policy…</span></div>:<>
+          <div className="form-grid">
+            <label>Device deployment model<select disabled={role!=="owner"} value={devicePolicy.accessMode} onChange={e=>setDevicePolicy(p=>({...p,accessMode:e.target.value}))}><option value="hybrid">Hybrid · personal and shared devices</option><option value="dedicated">Dedicated device per staff member</option><option value="shared_pin">Shared devices · individual PIN</option><option value="shared_nfc">Shared devices · NFC card</option><option value="personal_phone">Personal phones and tablets</option></select><small className="field-hint">Hybrid is the most flexible starting point for most businesses.</small></label>
+            <label>Automatic idle lock<select disabled={role!=="owner"} value={devicePolicy.idleLockMinutes} onChange={e=>setDevicePolicy(p=>({...p,idleLockMinutes:Number(e.target.value)}))}><option value={0}>Disabled</option><option value={1}>1 minute</option><option value={3}>3 minutes</option><option value={5}>5 minutes</option><option value={10}>10 minutes</option><option value={15}>15 minutes</option><option value={30}>30 minutes</option></select></label>
+            <label>Maximum session duration<select disabled={role!=="owner"} value={devicePolicy.sessionTimeoutMinutes} onChange={e=>setDevicePolicy(p=>({...p,sessionTimeoutMinutes:Number(e.target.value)}))}><option value={60}>1 hour</option><option value={120}>2 hours</option><option value={240}>4 hours</option><option value={480}>8 hours</option><option value={720}>12 hours</option><option value={1440}>24 hours</option></select></label>
+          </div>
+          <div className="device-policy-toggles">
+            <label className="settings-toggle"><input disabled={role!=="owner"} type="checkbox" checked={devicePolicy.allowPersonalDevices} onChange={e=>setDevicePolicy(p=>({...p,allowPersonalDevices:e.target.checked}))}/><span><b>Allow personal phones and tablets</b><small>Employees may use their own approved devices.</small></span></label>
+            <label className="settings-toggle"><input disabled={role!=="owner"} type="checkbox" checked={devicePolicy.allowSharedDevices} onChange={e=>setDevicePolicy(p=>({...p,allowSharedDevices:e.target.checked}))}/><span><b>Allow shared terminals</b><small>Several employees can use an approved station with separate sign-in.</small></span></label>
+            <label className="settings-toggle"><input disabled={role!=="owner"} type="checkbox" checked={devicePolicy.requirePinOnShared} onChange={e=>setDevicePolicy(p=>({...p,requirePinOnShared:e.target.checked}))}/><span><b>Require individual PIN on shared devices</b><small>Prevent the next employee from inheriting the previous session.</small></span></label>
+            <label className="settings-toggle"><input disabled={role!=="owner"} type="checkbox" checked={devicePolicy.nfcEnabled} onChange={e=>setDevicePolicy(p=>({...p,nfcEnabled:e.target.checked}))}/><span><b>Enable NFC staff-card sign-in</b><small>Use supported NFC hardware and issued Restora staff cards.</small></span></label>
+          </div>
+          <div className="device-profile-heading"><div><b>Device and station profiles</b><small>Describe the devices your business plans to use and which roles may use them.</small></div><button type="button" disabled={role!=="owner"||devicePolicy.deviceProfiles.length>=30} onClick={addDeviceProfile}><Plus size={15}/> Add station</button></div>
+          <div className="device-profile-list">{devicePolicy.deviceProfiles.map((profile:any,index:number)=><div className="device-profile-row" key={index}>
+            <label>Station name<input disabled={role!=="owner"} value={profile.name||""} onChange={e=>updateDeviceProfile(index,"name",e.target.value)} placeholder="e.g. Waiter tablet 1"/></label>
+            <label>Device ownership<select disabled={role!=="owner"} value={profile.ownership||"shared"} onChange={e=>updateDeviceProfile(index,"ownership",e.target.value)}><option value="shared">Shared business device</option><option value="dedicated">Dedicated staff device</option><option value="personal">Staff-owned device</option></select></label>
+            <label>Allowed role<select disabled={role!=="owner"} value={profile.role||"all"} onChange={e=>updateDeviceProfile(index,"role",e.target.value)}><option value="all">All roles</option><option value="waiter">Waiter / sales</option><option value="cashier">Cashier</option><option value="kitchen">Kitchen</option><option value="manager">Manager</option><option value="admin">Admin</option><option value="owner">Director</option></select></label>
+            {role==="owner"&&<button type="button" className="device-profile-remove" aria-label="Remove station" onClick={()=>removeDeviceProfile(index)}><Trash2 size={16}/></button>}
+          </div>)}{devicePolicy.deviceProfiles.length===0&&<p className="muted">No station profiles configured. Add a profile for each terminal or dedicated device.</p>}</div>
+          <div className="settings-info"><ShieldCheck size={16}/><span>Important: NFC depends on compatible hardware and browser support. Basic NFC tags can be cloned. These profiles store your intended device setup; device enrollment, remote revocation and enforced idle/session expiry still require deeper session-security implementation.</span></div>
+          {role==="owner"?<Button className="full" onClick={saveDevicePolicy} disabled={devicePolicySaving||devicePolicyLoading}>{devicePolicySaving?"Saving device policy…":"Save device and access settings"} <Check size={16}/></Button>:<div className="settings-info"><ShieldCheck size={16}/><span>Only the Director can change business-wide device policies.</span></div>}
+        </>}
+      </section>
+      <section className="settings-section"><div className="settings-section-heading"><span>07 / WORKSPACE EXPERIENCE</span><b>Display and comfort</b><small>These preferences are saved on this device and do not change business records or other staff devices.</small></div>
         <div className="workspace-presets" aria-label="Workspace display presets">
           <div><b>Choose a starting setup</b><small>Apply a preset, then fine-tune the controls below.</small></div>
           <div className="workspace-preset-actions">
