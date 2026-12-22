@@ -96,11 +96,11 @@ export default function Home(){
   const [editingOrderId,setEditingOrderId]=useState<string|null>(null);
   const [shiftCounts,setShiftCounts]=useState({cash:"0",transfer:"0",pos:"0",note:""});
   const [theme,setTheme]=useState("dark");
-  const [interfacePrefs,setInterfacePrefs]=useState({density:"comfortable",motion:"full",contrast:"soft"});
+  const [interfacePrefs,setInterfacePrefs]=useState({density:"comfortable",motion:"full",contrast:"soft",textSize:"normal",effects:"minimal"});
   useEffect(()=>{
     try{
       const saved=localStorage.getItem("restora-interface-preferences-v1");
-      if(saved){const parsed=JSON.parse(saved);setInterfacePrefs({density:parsed.density==="compact"?"compact":"comfortable",motion:parsed.motion==="reduced"?"reduced":"full",contrast:parsed.contrast==="standard"?"standard":"soft"});}
+      if(saved){const parsed=JSON.parse(saved);setInterfacePrefs({density:parsed.density==="compact"?"compact":"comfortable",motion:parsed.motion==="reduced"?"reduced":"full",contrast:parsed.contrast==="standard"?"standard":"soft",textSize:parsed.textSize==="large"?"large":parsed.textSize==="small"?"small":"normal",effects:parsed.effects==="standard"?"standard":"minimal"});}
     }catch{}
   },[]);
   useEffect(()=>{
@@ -108,6 +108,8 @@ export default function Home(){
     document.documentElement.dataset.restoraDensity=interfacePrefs.density;
     document.documentElement.dataset.restoraContrast=interfacePrefs.contrast;
     document.documentElement.dataset.restoraMotion=interfacePrefs.motion;
+    document.documentElement.dataset.restoraText=interfacePrefs.textSize;
+    document.documentElement.dataset.restoraEffects=interfacePrefs.effects;
     try{localStorage.setItem("restora-interface-preferences-v1",JSON.stringify(interfacePrefs));}catch{}
   },[interfacePrefs]);
   const [installPrompt,setInstallPrompt]=useState<InstallPromptEvent|null>(null);
@@ -1132,6 +1134,8 @@ export default function Home(){
           <label>Motion preference<select value={interfacePrefs.motion} onChange={e=>setInterfacePrefs(v=>({...v,motion:e.target.value==="reduced"?"reduced":"full"}))}><option value="full">Standard transitions</option><option value="reduced">Reduced motion</option></select><small className="field-hint">Reduced motion minimizes interface movement and transitions.</small></label>
           <label>Visual contrast<select value={interfacePrefs.contrast} onChange={e=>setInterfacePrefs(v=>({...v,contrast:e.target.value==="standard"?"standard":"soft"}))}><option value="soft">Soft · less visual intensity</option><option value="standard">Standard · clearer separation</option></select><small className="field-hint">Adjusts border and surface definition, not business data.</small></label>
         </div>
+          <label>Text size<select value={interfacePrefs.textSize} onChange={e=>setInterfacePrefs(v=>({...v,textSize:e.target.value==="large"?"large":e.target.value==="small"?"small":"normal"}))}><option value="small">Small · more information visible</option><option value="normal">Standard</option><option value="large">Large · easier reading</option></select><small className="field-hint">Adjusts general interface text size on this device.</small></label>
+          <label>Visual effects<select value={interfacePrefs.effects} onChange={e=>setInterfacePrefs(v=>({...v,effects:e.target.value==="standard"?"standard":"minimal"}))}><option value="minimal">Minimal · calm surfaces</option><option value="standard">Standard · subtle depth</option></select><small className="field-hint">Controls decorative shadows and surface depth.</small></label>
         <div className="settings-info"><ShieldCheck size={16}/><span>Workspace-level settings above are stored by the business. Display preferences are local to this device, so each staff device can choose its own comfort level.</span></div>
       </section>
       <section className="settings-section"><div className="settings-section-heading"><span>05 / RECEIPTS</span><b>Customer-facing message</b><small>Shown at the bottom of printed receipts.</small></div><label>Receipt footer<input value={settingsForm.receiptFooter} onChange={e=>setSettingsForm({...settingsForm,receiptFooter:e.target.value})} placeholder="Thank you. Please come again."/></label></section>
