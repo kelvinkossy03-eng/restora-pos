@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { clearOfflineWorkspace, enqueueOfflineOperation, readOfflineQueue, readOfflineWorkspace, removeOfflineOperation, requestOfflineBackgroundSync, saveOfflineWorkspace, type OfflineOperation } from "@/lib/offline";
 import {
   Activity, AlertTriangle, ArrowDownRight, ArrowLeft, ArrowRight, BarChart3, Bell, Calculator, Check, ChefHat,
