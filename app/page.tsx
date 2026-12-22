@@ -96,6 +96,20 @@ export default function Home(){
   const [editingOrderId,setEditingOrderId]=useState<string|null>(null);
   const [shiftCounts,setShiftCounts]=useState({cash:"0",transfer:"0",pos:"0",note:""});
   const [theme,setTheme]=useState("dark");
+  const [interfacePrefs,setInterfacePrefs]=useState({density:"comfortable",motion:"full",contrast:"soft"});
+  useEffect(()=>{
+    try{
+      const saved=localStorage.getItem("restora-interface-preferences-v1");
+      if(saved){const parsed=JSON.parse(saved);setInterfacePrefs({density:parsed.density==="compact"?"compact":"comfortable",motion:parsed.motion==="reduced"?"reduced":"full",contrast:parsed.contrast==="standard"?"standard":"soft"});}
+    }catch{}
+  },[]);
+  useEffect(()=>{
+    if(typeof document==="undefined")return;
+    document.documentElement.dataset.restoraDensity=interfacePrefs.density;
+    document.documentElement.dataset.restoraContrast=interfacePrefs.contrast;
+    document.documentElement.dataset.restoraMotion=interfacePrefs.motion;
+    try{localStorage.setItem("restora-interface-preferences-v1",JSON.stringify(interfacePrefs));}catch{}
+  },[interfacePrefs]);
   const [installPrompt,setInstallPrompt]=useState<InstallPromptEvent|null>(null);
   const [tableFilter,setTableFilter]=useState<"all"|"available"|"occupied"|"ready">("all");
   const [tableSearch,setTableSearch]=useState("");
@@ -893,7 +907,7 @@ export default function Home(){
     </div>
   </>;
 
-  return <div className="app-shell">
+  return <div className={"app-shell "+(interfacePrefs.density==="compact"?"density-compact":"density-comfortable")}>
     <aside className="sidebar">{navContent}</aside>
     <main className="main-area">
       <header className="topbar">
@@ -1112,6 +1126,14 @@ export default function Home(){
         {role!=="owner"&&<div className="settings-info"><ShieldCheck size={16}/><span>Only the Director can change business type, currency, tax, service charge or table-service configuration.</span></div>}
       </section>
       {settingsForm.businessType==="restaurant"&&<section className="settings-section"><div className="settings-section-heading"><span>04 / KITCHEN WORKFLOW</span><b>How food is prepared and tickets are received</b><small>Choose the workflow that matches your kitchen. You can change it later.</small></div><div className="form-grid"><label>Food preparation style<select disabled={role!=="owner"} value={settingsForm.prepMode} onChange={e=>setSettingsForm({...settingsForm,prepMode:e.target.value})}><option value="made_to_order">Prepare after each order</option><option value="pre_prepared">Food is already prepared and held ready</option></select><small className="field-hint">Pre-prepared orders appear ready for the waiter to collect. Made-to-order tickets start as new.</small></label><label>Kitchen ticket destination<select disabled={role!=="owner"} value={settingsForm.kitchenOutput} onChange={e=>setSettingsForm({...settingsForm,kitchenOutput:e.target.value})}><option value="screen">Kitchen screen / live queue</option><option value="printer">Bluetooth thermal printer</option></select><small className="field-hint">Printer mode opens the device print dialog. Pair the thermal printer with the waiter device and select it there.</small></label></div><div className="settings-info"><Printer size={16}/><span>Printer tickets are grouped by each menu item’s Preparation station (for example, Kitchen or Bar). The browser print dialog is used because Bluetooth printer pairing is managed by the device.</span></div>{role!=="owner"&&<div className="settings-info"><ShieldCheck size={16}/><span>Only the Director can change kitchen workflow settings.</span></div>}</section>}
+      <section className="settings-section"><div className="settings-section-heading"><span>06 / WORKSPACE EXPERIENCE</span><b>Display and comfort</b><small>These preferences are saved on this device and do not change business records or other staff devices.</small></div>
+        <div className="form-grid">
+          <label>Interface density<select value={interfacePrefs.density} onChange={e=>setInterfacePrefs(v=>({...v,density:e.target.value==="compact"?"compact":"comfortable"}))}><option value="comfortable">Comfortable · more breathing room</option><option value="compact">Compact · fit more on screen</option></select><small className="field-hint">Controls spacing across dashboard cards and work surfaces.</small></label>
+          <label>Motion preference<select value={interfacePrefs.motion} onChange={e=>setInterfacePrefs(v=>({...v,motion:e.target.value==="reduced"?"reduced":"full"}))}><option value="full">Standard transitions</option><option value="reduced">Reduced motion</option></select><small className="field-hint">Reduced motion minimizes interface movement and transitions.</small></label>
+          <label>Visual contrast<select value={interfacePrefs.contrast} onChange={e=>setInterfacePrefs(v=>({...v,contrast:e.target.value==="standard"?"standard":"soft"}))}><option value="soft">Soft · less visual intensity</option><option value="standard">Standard · clearer separation</option></select><small className="field-hint">Adjusts border and surface definition, not business data.</small></label>
+        </div>
+        <div className="settings-info"><ShieldCheck size={16}/><span>Workspace-level settings above are stored by the business. Display preferences are local to this device, so each staff device can choose its own comfort level.</span></div>
+      </section>
       <section className="settings-section"><div className="settings-section-heading"><span>05 / RECEIPTS</span><b>Customer-facing message</b><small>Shown at the bottom of printed receipts.</small></div><label>Receipt footer<input value={settingsForm.receiptFooter} onChange={e=>setSettingsForm({...settingsForm,receiptFooter:e.target.value})} placeholder="Thank you. Please come again."/></label></section>
     </div>{error&&<p className="error-line">{error}</p>}<p className="fine-print">Changing business type or turning off table service may alter the tools shown to your staff. Open table orders must be completed first. Existing table and sales history is retained.</p><Button className="full" onClick={saveSettings} disabled={busy||!settingsForm.name.trim()}>Save business settings <Check size={16}/></Button></Modal>}
     {modal==="stock"&&<Modal title="Receive or adjust stock" subtitle="Record stock received from a supplier or correct a stock count." onClose={()=>setModal(null)}><div className="form-grid">
