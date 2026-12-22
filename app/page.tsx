@@ -39,7 +39,28 @@ function Button({children,onClick,kind="primary",disabled=false,className=""}:{c
   return <button disabled={disabled} className={"btn "+kind+" "+className} onClick={onClick}>{children}</button>
 }
 function Modal({title,subtitle,onClose,children}:{title:string;subtitle?:string;onClose:()=>void;children:React.ReactNode}){
-  return <div className="modal-backdrop" onMouseDown={(e)=>{if(e.target===e.currentTarget)onClose()}}><section className="modal"><div className="modal-head"><div><h2>{title}</h2>{subtitle&&<p>{subtitle}</p>}</div><button className="icon-btn" onClick={onClose}><X size={18}/></button></div>{children}</section></div>
+  const titleId=useId();
+  const subtitleId=useId();
+  const panelRef=useRef<HTMLElement|null>(null);
+  useEffect(()=>{
+    const previous=document.activeElement as HTMLElement|null;
+    const panel=panelRef.current;
+    const focusable=()=>Array.from(panel?.querySelectorAll<HTMLElement>('button:not([disabled]),a[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])')||[]);
+    const first=focusable()[0];
+    (first||panel)?.focus();
+    const onKeyDown=(event:KeyboardEvent)=>{
+      if(event.key==="Escape"){event.preventDefault();onClose();return;}
+      if(event.key!=="Tab")return;
+      const items=focusable();
+      if(!items.length){event.preventDefault();panel?.focus();return;}
+      const firstItem=items[0],lastItem=items[items.length-1];
+      if(event.shiftKey&&document.activeElement===firstItem){event.preventDefault();lastItem.focus();}
+      else if(!event.shiftKey&&document.activeElement===lastItem){event.preventDefault();firstItem.focus();}
+    };
+    document.addEventListener("keydown",onKeyDown);
+    return ()=>{document.removeEventListener("keydown",onKeyDown);previous?.focus?.();};
+  },[onClose]);
+  return <div className="modal-backdrop" onMouseDown={(e)=>{if(e.target===e.currentTarget)onClose()}}><section ref={panelRef} className="modal" role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={subtitle?subtitleId:undefined} tabIndex={-1}><div className="modal-head"><div><h2 id={titleId}>{title}</h2>{subtitle&&<p id={subtitleId}>{subtitle}</p>}</div><button className="icon-btn" aria-label="Close dialog" onClick={onClose}><X size={18}/></button></div>{children}</section></div>
 }
 
 export default function Home(){
