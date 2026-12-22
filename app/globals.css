@@ -3082,3 +3082,26 @@ html[data-restora-effects="standard"] .manage-card{box-shadow:0 10px 28px #00000
   .ops-stat{transition:transform .18s ease,border-color .18s ease,background .18s ease}
   .ops-stat:hover{transform:translateY(-2px);border-color:#42654b}
 }
+
+
+/* Owner-friendly workspace preset controls */
+.workspace-presets{display:grid;gap:12px;margin:14px 0;padding:14px;border:1px solid #2a4031;border-radius:14px;background:#101a13}
+.workspace-presets>div:first-child{display:grid;gap:4px}
+.workspace-presets>div:first-child>b{font-size:12px;color:#e6eee7}
+.workspace-presets>div:first-child>small{font-size:10px;color:#8ea294}
+.workspace-preset-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.workspace-preset-actions button{display:flex;flex-direction:column;align-items:flex-start;gap:5px;min-width:0;min-height:78px;padding:11px;border:1px solid #2a4031;border-radius:11px;background:#142219;color:#e5eee7;text-align:left;cursor:pointer}
+.workspace-preset-actions button:focus-visible{outline:2px solid #80c99a;outline-offset:2px}
+.workspace-preset-actions button>span{font-size:16px;color:#8bd6a5}
+.workspace-preset-actions button>b{font-size:10px}
+.workspace-preset-actions button>small{font-size:8px;color:#91a496;line-height:1.3}
+.workspace-preset-actions button:hover{border-color:#578365;background:#192b20}
+.workspace-role-note{display:grid;gap:4px;margin:10px 0 14px;padding:11px 13px;border-left:2px solid #76b98b;background:#111b14}
+.workspace-role-note>b{font-size:10px;color:#b9e2c5}
+.workspace-role-note>span{font-size:10px;line-height:1.45;color:#9aa99e}
+@media(max-width:600px){
+ .workspace-preset-actions{grid-template-columns:1fr}
+ .workspace-preset-actions button{min-height:0;display:grid;grid-template-columns:22px minmax(0,1fr);gap:2px 8px;padding:10px}
+ .workspace-preset-actions button>span{grid-row:1/3;align-self:center}
+ .workspace-preset-actions button>small{grid-column:2}
+}
