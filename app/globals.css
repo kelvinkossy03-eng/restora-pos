@@ -2703,3 +2703,47 @@ input:focus,select:focus,textarea:focus{
   .entry-login{padding:17px!important}
   .mobile-nav{left:7px!important;right:7px!important}
 }
+
+
+/* RESTORA dashboard motion pass — restrained, fast and touch-friendly */
+.restora-dashboard{position:relative;isolation:isolate}
+.restora-dashboard:before{
+  content:"";position:absolute;z-index:-1;pointer-events:none;
+  width:min(58vw,560px);height:260px;right:-10%;top:-42px;
+  background:radial-gradient(ellipse,rgba(69,181,112,.095),transparent 68%);
+}
+.restora-dashboard-intro,.dashboard-start,.ops-strip,.restora-live-work,.restora-floor{
+  animation:restora-rise .48s var(--motion-ease) both;
+}
+.dashboard-start{animation-delay:45ms}
+.ops-strip{animation-delay:85ms}
+.restora-live-work{animation-delay:125ms}
+.restora-floor{animation-delay:165ms}
+.ops-stat{position:relative;overflow:hidden}
+.ops-stat:after{
+  content:"";position:absolute;inset:0 auto 0 0;width:2px;
+  background:linear-gradient(180deg,transparent,#57d69a88,transparent);
+  opacity:.55;pointer-events:none;
+}
+.dashboard-start{
+  box-shadow:0 12px 34px rgba(0,0,0,.18),inset 0 1px rgba(255,255,255,.035)!important;
+}
+.dashboard-start>.btn{transition:transform 160ms var(--motion-ease),box-shadow 180ms ease,filter 180ms ease}
+.dashboard-start>.btn:active{transform:scale(.97)}
+.restora-ticket-row,.restora-signal,.restora-table{
+  will-change:transform;
+}
+@media(hover:hover) and (pointer:fine){
+  .dashboard-start:hover{border-color:#426b4e!important;box-shadow:0 16px 38px rgba(0,0,0,.25),0 0 28px rgba(87,214,154,.045)!important}
+  .restora-table:hover{border-color:#426b4e!important;transform:translateY(-2px)}
+}
+.mobile-nav button:focus-visible,.side-link:focus-visible,.btn:focus-visible{
+  outline:2px solid #78e4a6!important;outline-offset:3px;
+}
+@media(max-width:760px){
+  .restora-dashboard:before{width:100%;height:190px;right:-28%;top:-20px;opacity:.65}
+  .mobile-nav button.active:after{box-shadow:0 0 12px currentColor}
+}
+@media(prefers-reduced-motion:reduce){
+  .restora-dashboard-intro,.dashboard-start,.ops-strip,.restora-live-work,.restora-floor{animation:none!important}
+}
