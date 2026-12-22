@@ -2950,3 +2950,40 @@ html[data-restora-effects="standard"] .manage-card{box-shadow:0 10px 28px #00000
 @media(prefers-reduced-motion:reduce){
   .btn,.icon-btn,.mobile-nav button,.side-link{transition:none!important}
 }
+
+
+/* Mobile dashboard repair: keep KPI values readable and actions visibly labelled. */
+@media(max-width:760px){
+  .ops-strip{align-items:stretch!important}
+  .ops-stat{
+    height:auto!important;min-height:96px!important;
+    justify-content:flex-start!important;gap:12px!important;
+    overflow:visible!important;padding:12px!important;
+  }
+  .ops-stat>b{
+    min-height:27px!important;line-height:1.2!important;
+    overflow:visible!important;text-decoration:none!important;
+    text-decoration-line:none!important;
+  }
+  .ops-stat>b.ops-stat-money{
+    display:block!important;font-size:clamp(16px,4.6vw,21px)!important;
+    line-height:1.25!important;letter-spacing:-.045em!important;
+    white-space:nowrap!important;text-decoration:none!important;
+    font-variant-numeric:tabular-nums;
+  }
+  .ops-stat-label{min-height:12px!important}
+  .top-actions .profile-btn.logout-action{
+    width:40px!important;min-width:40px!important;
+    padding:0!important;border-radius:11px!important;
+  }
+  .top-actions .profile-btn.logout-action span{display:none!important}
+  .top-actions .profile-btn.logout-action svg{
+    display:block!important;width:17px!important;height:17px!important;
+    opacity:1!important;color:#dceaff!important;stroke:currentColor!important;
+  }
+  .top-actions .profile-btn.logout-action::after{
+    content:"";display:none!important;
+  }
+  .mobile-nav{z-index:30!important}
+  .main-area{padding-bottom:calc(88px + env(safe-area-inset-bottom))!important}
+}
