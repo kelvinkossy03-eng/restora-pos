@@ -3116,3 +3116,58 @@ html[data-restora-effects="standard"] .manage-card{box-shadow:0 10px 28px #00000
 .device-profile-row input,.device-profile-row select{width:100%;min-width:0}
 .device-profile-remove{width:36px;height:38px;border:1px solid var(--line);border-radius:9px;background:transparent;color:var(--red);display:grid;place-items:center}
 @media(max-width:700px){.device-policy-toggles{grid-template-columns:1fr}.device-profile-row{grid-template-columns:1fr 1fr}.device-profile-row label:first-child{grid-column:1/-1}.device-profile-remove{grid-column:2;justify-self:end}.device-profile-heading{align-items:flex-start}.device-profile-heading>button{white-space:nowrap}}
+
+
+/* Restora ordering workspace — screenshot-matched mobile ordering surface */
+.order-modal{width:min(900px,100%);background:#101010;border-color:#292929}
+.order-modal .modal-head{position:relative;display:flex;justify-content:center;align-items:center;min-height:86px;padding:0 54px 12px;background:#101010;border:0;margin-bottom:14px;text-align:center}
+.order-modal .modal-head>div{display:grid;justify-items:center;gap:8px}
+.order-modal .modal-head h2{font-size:clamp(22px,3vw,30px);font-weight:800;letter-spacing:-.035em;color:#f2f2f2}
+.order-modal .modal-head p{display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:0 17px;border-radius:13px;background:#343044;color:#e4dff5;font-size:12px;font-weight:850;letter-spacing:.08em}
+.order-modal .modal-head .icon-btn{position:absolute;left:0;top:4px;width:58px;height:58px;border:1px solid #333;border-radius:50%;background:#151515;color:#e9e9e9}
+.order-details{margin:0 0 12px;color:#a5a5a5}
+.order-details summary{font-size:12px;font-weight:700;cursor:pointer;padding:7px 2px}
+.order-details .order-fields{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:8px 0 12px}
+.order-modal .order-search{min-height:66px;padding:0 18px;border:1px solid #303030;border-radius:22px;background:#1c1c1c;color:#858585}
+.order-modal .order-search input{font-size:16px;font-weight:650;color:#f0f0f0}
+.order-modal .order-search input::placeholder{color:#777}
+.order-modal .category-pills{display:flex;gap:clamp(18px,5vw,42px);overflow-x:auto;scrollbar-width:none;padding:16px 2px 13px;margin:10px 0 14px;border:0}
+.order-modal .category-pills::-webkit-scrollbar{display:none}
+.order-modal .category-pills button{position:relative;flex:0 0 auto;padding:8px 2px 13px;border:0;background:transparent;color:#d0d0d0;font-size:clamp(14px,2.2vw,18px);font-weight:800;text-transform:lowercase}
+.order-modal .category-pills button:first-child{text-transform:none}
+.order-modal .category-pills button.active{background:transparent;color:#82c98d}
+.order-modal .category-pills button.active:after{content:"";position:absolute;left:-10px;right:-10px;bottom:0;height:5px;border-radius:5px;background:#82c98d}
+.order-modal .order-plates{margin:0 0 14px}
+.order-modal .plate-picker-tabs{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.order-modal .plate-picker-tabs button{min-height:48px;padding:0 20px;border:1px solid #383838;border-radius:23px;background:#111;color:#c9c9c9;font-size:14px;font-weight:800}
+.order-modal .plate-picker-tabs button.active{background:#82c98d;border-color:#82c98d;color:#202b22}
+.order-modal .plate-picker-tabs button.add-plate{display:inline-flex;align-items:center;gap:8px;border-color:#527b59;color:#82c98d;background:transparent}
+.order-modal .product-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.order-modal .menu-product{position:relative;display:flex;flex-direction:column;align-items:stretch;justify-content:space-between;gap:0;min-height:190px;padding:17px;border:1px solid #343434;border-radius:22px;background:#1c1c1c;text-align:left;box-shadow:inset 0 1px #ffffff05}
+.order-modal .menu-product>span{display:none}
+.order-modal .menu-product>b{display:block;min-height:44px;color:#f0f0f0;font-size:16px;font-weight:800;line-height:1.3;text-transform:lowercase}
+.order-modal .menu-product>small{display:block;margin:9px 0 16px;color:#d0d0d0;font-size:15px;font-weight:800}
+.order-modal .menu-product>em{display:grid;place-items:center;min-height:52px;border:1px solid #414141;border-radius:15px;background:transparent;color:#dedede;font-size:13px;font-style:normal;font-weight:850;letter-spacing:.02em}
+.order-modal .menu-product.in-basket{border-color:#659d70;background:#202820}
+.order-modal .menu-product.in-basket>em{border-color:#6ca978;color:#9bd5a4}
+.order-modal .menu-product .product-qty{position:absolute;right:14px;top:12px;display:grid;place-items:center;width:23px;height:23px;border-radius:50%;background:#82c98d;color:#122016;font-size:11px}
+.order-modal .cart-panel{margin-top:16px;border-radius:17px;background:#171717;border-color:#303030}
+.order-modal .cart-heading b,.order-modal .cart-total b{color:#f1f1f1}
+@media(max-width:760px){
+ .order-modal{max-height:96dvh;padding:14px 14px calc(14px + env(safe-area-inset-bottom))}
+ .order-modal .modal-head{min-height:112px;margin-bottom:12px;padding:0 50px 10px}
+ .order-modal .modal-head .icon-btn{width:54px;height:54px;top:3px}
+ .order-modal .modal-head h2{font-size:25px}
+ .order-modal .modal-head p{min-height:42px}
+ .order-modal .order-search{min-height:66px;border-radius:22px}
+ .order-modal .product-grid{gap:10px}
+ .order-modal .menu-product{min-height:190px;padding:15px;border-radius:21px}
+ .order-modal .menu-product>b{font-size:15px;min-height:48px}
+ .order-modal .menu-product>small{font-size:14px;margin:8px 0 14px}
+ .order-modal .menu-product>em{min-height:50px}
+}
+@media(max-width:390px){
+ .order-modal .menu-product{min-height:174px;padding:12px;border-radius:17px}
+ .order-modal .menu-product>b{font-size:14px}
+ .order-modal .menu-product>em{min-height:44px}
+}
