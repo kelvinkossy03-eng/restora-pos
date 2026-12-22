@@ -2913,3 +2913,22 @@ html[data-restora-density="compact"] .form-grid{gap:9px}
 html[data-restora-motion="reduced"] *,
 html[data-restora-motion="reduced"] *::before,
 html[data-restora-motion="reduced"] *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+
+
+/* Additional per-device readability and visual intensity controls */
+html[data-restora-text="small"] body{font-size:13px}
+html[data-restora-text="normal"] body{font-size:14px}
+html[data-restora-text="large"] body{font-size:16px}
+html[data-restora-text="large"] .page-heading p,
+html[data-restora-text="large"] .settings-section-heading small,
+html[data-restora-text="large"] .field-hint{font-size:13px;line-height:1.65}
+html[data-restora-text="large"] .side-link{font-size:14px}
+html[data-restora-effects="minimal"] .mini-stats>div,
+html[data-restora-effects="minimal"] .bill-card,
+html[data-restora-effects="minimal"] .manage-card,
+html[data-restora-effects="minimal"] .modal,
+html[data-restora-effects="minimal"] .auth-card{box-shadow:none}
+html[data-restora-effects="minimal"] .modal-backdrop{backdrop-filter:blur(5px)}
+html[data-restora-effects="standard"] .mini-stats>div,
+html[data-restora-effects="standard"] .bill-card,
+html[data-restora-effects="standard"] .manage-card{box-shadow:0 10px 28px #00000020,inset 0 1px #ffffff08}
