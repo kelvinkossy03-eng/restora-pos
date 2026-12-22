@@ -336,32 +336,19 @@ export default function Home(){
     loadBootstrap();
     if(!("serviceWorker" in navigator))return;
     let disposed=false;
-    const reloadOnControllerChange=()=>{
-      if(disposed||serviceWorkerReloaded.current)return;
-      serviceWorkerReloaded.current=true;
-      window.location.reload();
-    };
     const updateServiceWorker=async()=>{
       try{
         const registration=await navigator.serviceWorker.register("/sw.js",{updateViaCache:"none"});
         if(disposed)return;
-        // Force an update check when the app opens or connectivity returns.
+        // Check for a new worker once on startup. Do not reload the page when
+        // the controller changes: that used to interrupt open settings forms
+        // and could discard unsaved edits or make the user appear logged out.
         try{await registration.update()}catch{}
         if(registration.waiting)registration.waiting.postMessage({type:"SKIP_WAITING"});
       }catch{}
     };
-    const onOnline=()=>{void updateServiceWorker()};
-    const onVisible=()=>{if(document.visibilityState==="visible")void updateServiceWorker()};
-    navigator.serviceWorker.addEventListener("controllerchange",reloadOnControllerChange);
-    window.addEventListener("online",onOnline);
-    document.addEventListener("visibilitychange",onVisible);
     void updateServiceWorker();
-    return()=>{
-      disposed=true;
-      navigator.serviceWorker.removeEventListener("controllerchange",reloadOnControllerChange);
-      window.removeEventListener("online",onOnline);
-      document.removeEventListener("visibilitychange",onVisible);
-    };
+    return()=>{disposed=true};
   },[loadBootstrap]);
   useEffect(()=>{
     const online=()=>{if(session)refresh();else loadBootstrap()};
