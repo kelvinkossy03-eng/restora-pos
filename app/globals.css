@@ -3105,3 +3105,14 @@ html[data-restora-effects="standard"] .manage-card{box-shadow:0 10px 28px #00000
  .workspace-preset-actions button>span{grid-row:1/3;align-self:center}
  .workspace-preset-actions button>small{grid-column:2}
 }
+
+.device-policy-toggles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:14px 0}
+.device-profile-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:20px 0 10px}
+.device-profile-heading>div{display:grid;gap:4px}.device-profile-heading small{color:var(--muted);font-size:12px}
+.device-profile-heading>button{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:10px;padding:9px 12px;background:var(--panel-2);color:var(--ink);font-weight:700}
+.device-profile-list{display:grid;gap:9px}
+.device-profile-row{display:grid;grid-template-columns:1.1fr 1fr 1fr auto;gap:10px;align-items:end;padding:12px;border:1px solid var(--line);border-radius:13px;background:rgba(255,255,255,.018)}
+.device-profile-row label{display:grid;gap:6px;font-size:12px;color:var(--muted)}
+.device-profile-row input,.device-profile-row select{width:100%;min-width:0}
+.device-profile-remove{width:36px;height:38px;border:1px solid var(--line);border-radius:9px;background:transparent;color:var(--red);display:grid;place-items:center}
+@media(max-width:700px){.device-policy-toggles{grid-template-columns:1fr}.device-profile-row{grid-template-columns:1fr 1fr}.device-profile-row label:first-child{grid-column:1/-1}.device-profile-remove{grid-column:2;justify-self:end}.device-profile-heading{align-items:flex-start}.device-profile-heading>button{white-space:nowrap}}
