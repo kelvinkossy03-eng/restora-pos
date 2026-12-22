@@ -2932,3 +2932,21 @@ html[data-restora-effects="minimal"] .modal-backdrop{backdrop-filter:blur(5px)}
 html[data-restora-effects="standard"] .mini-stats>div,
 html[data-restora-effects="standard"] .bill-card,
 html[data-restora-effects="standard"] .manage-card{box-shadow:0 10px 28px #00000020,inset 0 1px #ffffff08}
+
+
+/* Team-wide accessibility and input clarity */
+:where(button,a,input,select,textarea,[tabindex]):focus-visible{
+  outline:2px solid var(--green)!important;
+  outline-offset:3px;
+}
+.modal[role="dialog"]:focus{outline:none}
+.modal-head .icon-btn{min-width:40px;min-height:40px;display:grid;place-items:center}
+@media(hover:hover){
+  .btn:not(:disabled),.icon-btn:not(:disabled),.mobile-nav button,.side-link{
+    transition:background-color .16s ease,border-color .16s ease,color .16s ease,transform .16s ease;
+  }
+  .btn:not(:disabled):active,.icon-btn:not(:disabled):active{transform:translateY(1px)}
+}
+@media(prefers-reduced-motion:reduce){
+  .btn,.icon-btn,.mobile-nav button,.side-link{transition:none!important}
+}
