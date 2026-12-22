@@ -89,6 +89,11 @@ async function getHandler(request: NextRequest, path: string[]) {
     return json({ user: { id: current.rows[0].id, name: current.rows[0].name, role: current.rows[0].role } });
   }
   const auth = await requireAuth(request);
+  if (endpoint === "devices") {
+    if (!allowed(auth,["owner","admin","manager"])) return fail("Not allowed.",403);
+    const result=await query("SELECT d.id,d.label,d.device_type,d.status,d.created_at,d.approved_at,d.last_seen_at,u.name AS registered_by_name,a.name AS approved_by_name FROM restora_devices d LEFT JOIN restora_users u ON u.id=d.registered_by LEFT JOIN restora_users a ON a.id=d.approved_by WHERE d.restaurant_id=$1 ORDER BY d.created_at DESC",[auth.restaurantId]);
+    return json({devices:result.rows});
+  }
   if (endpoint === "device-config") {
     if (!allowed(auth,["owner","admin","manager"])) return fail("Not allowed.",403);
     const result=await query("SELECT access_mode,allow_personal_devices,allow_shared_devices,require_pin_on_shared,nfc_enabled,idle_lock_minutes,session_timeout_minutes,device_profiles,role_preferences,updated_at FROM restora_device_policies WHERE restaurant_id=$1",[auth.restaurantId]);
@@ -596,6 +601,32 @@ async function postHandler(request: NextRequest, path: string[]) {
     });
     await audit(auth,"shift_closed","shift",result.shift.id,{expected:result.expected,counted:data});
     return json({ok:true,shift:result.shift});
+  }
+  if (endpoint === "devices/register") {
+    const deviceKey=String(data.deviceKey||"").trim();
+    const label=String(data.label||"").trim().slice(0,80);
+    const deviceType=["personal","shared","dedicated"].includes(String(data.deviceType))?String(data.deviceType):"shared";
+    if(!/^[A-Za-z0-9_-]{24,128}$/.test(deviceKey)||!label)return fail("A valid device key and device name are required.");
+    const policy=await query("SELECT allow_personal_devices,allow_shared_devices FROM restora_device_policies WHERE restaurant_id=$1",[auth.restaurantId]);
+    const p=policy.rows[0];
+    if(p&&((deviceType==="personal"&&!p.allow_personal_devices)||(deviceType!=="personal"&&!p.allow_shared_devices)))return fail("This business does not allow this device type.",403);
+    const hash=createHash("sha256").update(deviceKey).digest("hex");
+    const result=await query("INSERT INTO restora_devices (restaurant_id,device_key_hash,label,device_type,registered_by) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (restaurant_id,device_key_hash) DO UPDATE SET label=EXCLUDED.label,device_type=EXCLUDED.device_type,registered_by=EXCLUDED.registered_by,status=CASE WHEN restora_devices.status='revoked' THEN 'pending' ELSE restora_devices.status END RETURNING id,label,device_type,status,created_at",[auth.restaurantId,hash,label,deviceType,auth.id]);
+    await audit(auth,"device_registered","device",result.rows[0].id,{label,deviceType,status:result.rows[0].status});
+    return json({device:result.rows[0],message:result.rows[0].status==="approved"?"Device is already approved.":"Device registered and awaiting Director approval."},201);
+  }
+  if (endpoint === "devices/approve" || endpoint === "devices/revoke") {
+    if(!allowed(auth,["owner","admin"]))return fail("Only the Director or an administrator can change device approval.",403);
+    const id=String(data.id||"");
+    if(!/^[0-9a-f-]{36}$/i.test(id))return fail("Choose a valid device.");
+    const approved=endpoint==="devices/approve";
+    const result=await query(approved
+      ?"UPDATE restora_devices SET status='approved',approved_by=$1,approved_at=now() WHERE id=$2 AND restaurant_id=$3 AND status<>'revoked' RETURNING id,label,status"
+      :"UPDATE restora_devices SET status='revoked' WHERE id=$1 AND restaurant_id=$2 RETURNING id,label,status",
+      approved?[auth.id,id,auth.restaurantId]:[id,auth.restaurantId]);
+    if(!result.rowCount)return fail("Device not found or cannot be approved.",404);
+    await audit(auth,approved?"device_approved":"device_revoked","device",id,{label:result.rows[0].label});
+    return json({device:result.rows[0]});
   }
   if (endpoint === "device-config") {
     if (auth.role!=="owner") return fail("Only the Director can change device and staff access policies.",403);
