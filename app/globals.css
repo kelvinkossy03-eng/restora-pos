@@ -2890,3 +2890,26 @@ button{ -webkit-tap-highlight-color:transparent }
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
 }
+
+
+/* Device-level workspace configuration */
+html[data-restora-contrast="standard"]{
+  --line:#344239;--muted:#a1ada3;
+}
+html[data-restora-contrast="standard"] .settings-section,
+html[data-restora-contrast="standard"] .mini-stats>div,
+html[data-restora-contrast="standard"] .bill-card,
+html[data-restora-contrast="standard"] .manage-card{border-color:#344439!important}
+html[data-restora-density="compact"] .page{padding-top:22px}
+html[data-restora-density="compact"] .page-heading{margin-bottom:18px}
+html[data-restora-density="compact"] .mini-stats{gap:8px;margin-bottom:18px}
+html[data-restora-density="compact"] .mini-stats>div{padding:12px 14px;min-height:unset}
+html[data-restora-density="compact"] .section-head{margin-bottom:12px}
+html[data-restora-density="compact"] .table-card,
+html[data-restora-density="compact"] .ticket-row,
+html[data-restora-density="compact"] .kitchen-card{padding:12px}
+html[data-restora-density="compact"] .settings-section{padding:12px!important}
+html[data-restora-density="compact"] .form-grid{gap:9px}
+html[data-restora-motion="reduced"] *,
+html[data-restora-motion="reduced"] *::before,
+html[data-restora-motion="reduced"] *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
