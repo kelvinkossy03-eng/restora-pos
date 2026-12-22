@@ -2535,3 +2535,68 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
   .offline-status-banner small{font-size:8px}
   .offline-status-banner button{min-height:32px;padding:0 9px;font-size:8px}
 }
+
+
+/* Restora app-feel polish — lightweight motion, tactile feedback and mobile surfaces */
+:root{
+  --motion-fast:150ms;
+  --motion-base:240ms;
+  --motion-slow:420ms;
+  --motion-ease:cubic-bezier(.2,.75,.25,1);
+}
+html{scroll-behavior:smooth}
+body{-webkit-tap-highlight-color:transparent}
+button,a,[role="button"]{-webkit-tap-highlight-color:transparent}
+.app-shell{animation:restora-shell-in .48s var(--motion-ease) both}
+.page{animation:restora-page-in .38s var(--motion-ease) both}
+.page-heading{animation:restora-rise .42s var(--motion-ease) both}
+.side-link,.mobile-nav button,.btn,.icon-btn,.profile-btn,.user-chip,.modal,.toast{
+  transition:background-color var(--motion-base) var(--motion-ease),
+    border-color var(--motion-base) var(--motion-ease),
+    color var(--motion-fast) ease,box-shadow var(--motion-base) var(--motion-ease),
+    transform var(--motion-fast) var(--motion-ease),opacity var(--motion-fast) ease;
+}
+.side-link:hover,.icon-btn:hover{transform:translateX(2px)}
+.btn:not(:disabled):active,.icon-btn:active,.mobile-nav button:active{transform:scale(.96)}
+.btn.primary:not(:disabled):hover{box-shadow:0 9px 26px #57d69a35;transform:translateY(-2px)}
+.mobile-nav{
+  padding-bottom:env(safe-area-inset-bottom);
+  backdrop-filter:blur(20px) saturate(1.25);
+  -webkit-backdrop-filter:blur(20px) saturate(1.25);
+}
+.mobile-nav button{position:relative;overflow:hidden}
+.mobile-nav button.active{transform:translateY(-2px)}
+.mobile-nav button.active .mobile-nav-icon{animation:restora-nav-pop .28s var(--motion-ease) both}
+.mobile-nav button.active:after{
+  content:"";position:absolute;left:28%;right:28%;bottom:4px;height:3px;
+  border-radius:8px;background:currentColor;opacity:.75;
+}
+.modal-backdrop{animation:restora-fade-in .18s ease both;backdrop-filter:blur(8px)}
+.modal{animation:restora-modal-in .28s var(--motion-ease) both}
+.toast{animation:restora-toast-in .28s var(--motion-ease) both}
+.card,.panel,.stat-card,.ops-stat,.restora-signal,.restora-ticket-row,.restora-table,.settings-section{
+  transition:transform var(--motion-base) var(--motion-ease),
+    border-color var(--motion-base) ease,box-shadow var(--motion-base) ease;
+}
+@media(hover:hover) and (pointer:fine){
+  .card:hover,.panel:hover,.stat-card:hover,.ops-stat:hover{
+    transform:translateY(-3px);border-color:#365b43;
+    box-shadow:0 14px 34px #0002;
+  }
+  .restora-ticket-row:hover,.restora-signal:hover{transform:translateY(-2px);border-color:#3a6047}
+}
+input,select,textarea{transition:border-color var(--motion-fast) ease,box-shadow var(--motion-fast) ease}
+input:focus,select:focus,textarea:focus{
+  outline:none;border-color:#57d69a!important;box-shadow:0 0 0 3px #57d69a20;
+}
+@keyframes restora-shell-in{from{opacity:0}to{opacity:1}}
+@keyframes restora-page-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+@keyframes restora-rise{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
+@keyframes restora-fade-in{from{opacity:0}to{opacity:1}}
+@keyframes restora-modal-in{from{opacity:0;transform:translateY(16px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes restora-toast-in{from{opacity:0;transform:translate(-50%,10px)}to{opacity:1;transform:translate(-50%,0)}}
+@keyframes restora-nav-pop{0%{transform:scale(.8)}65%{transform:scale(1.12)}100%{transform:scale(1)}}
+@media(prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+}
