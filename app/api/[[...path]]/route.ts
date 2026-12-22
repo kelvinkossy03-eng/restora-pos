@@ -297,8 +297,10 @@ async function postHandler(request: NextRequest, path: string[]) {
           const p=existing.rows[0];
           return {id:p.id,createdAt:p.created_at,subtotal:0,discount:Number(p.discount),tip:Number(p.tip),tax:Number(p.tax_amount),service:Number(p.service_amount),due:Number(p.amount),breakdown:p.breakdown,alreadySynced:true};
         }
-        const found=await client.query("SELECT i.* FROM restora_order_items i JOIN restora_orders o ON o.id=i.order_id WHERE o.id=$1 AND o.restaurant_id=$2 AND o.closed_at IS NULL AND i.id=ANY($3::uuid[]) AND i.paid=false FOR UPDATE OF i",[orderId,auth.restaurantId,itemIds]);
+        const found=await client.query("SELECT i.*,p.expires_on,(p.expires_on IS NOT NULL AND p.expires_on < (now() AT TIME ZONE 'Africa/Lagos')::date) AS expired FROM restora_order_items i JOIN restora_orders o ON o.id=i.order_id LEFT JOIN restora_products p ON p.id=i.product_id AND p.restaurant_id=o.restaurant_id WHERE o.id=$1 AND o.restaurant_id=$2 AND o.closed_at IS NULL AND i.id=ANY($3::uuid[]) AND i.paid=false FOR UPDATE OF i",[orderId,auth.restaurantId,itemIds]);
         if(found.rowCount!==itemIds.length)throw Object.assign(new Error("Some selected items were already paid or are not available to sync."),{status:409});
+        const expiredItem=found.rows.find((item:any)=>item.expired===true);
+        if(expiredItem)throw Object.assign(new Error(String(expiredItem.name)+" is past its expiry date and cannot be sold. Remove it from the bill and review the stock."),{status:409});
         const subtotal=found.rows.reduce((sum:number,item:any)=>sum+Number(item.price)*Number(item.qty),0);
         const discount=Math.max(0,Math.min(subtotal,Number(payload.discount)||0));
         const tip=Math.max(0,Number(payload.tip)||0);
@@ -473,8 +475,10 @@ async function postHandler(request: NextRequest, path: string[]) {
     const tendered = breakdown.Cash + breakdown.Transfer + breakdown.POS;
     if (!data.orderId || !itemIds.length || tendered <= 0) return fail("Choose unpaid order items and enter a payment amount.");
     const result = await transaction(async (client) => {
-      const found = await client.query("SELECT i.* FROM restora_order_items i JOIN restora_orders o ON o.id=i.order_id WHERE o.id=$1 AND o.restaurant_id=$2 AND o.closed_at IS NULL AND i.id=ANY($3::uuid[]) AND i.paid=false FOR UPDATE OF i", [data.orderId,auth.restaurantId,itemIds]);
+      const found = await client.query("SELECT i.*,p.expires_on,(p.expires_on IS NOT NULL AND p.expires_on < (now() AT TIME ZONE 'Africa/Lagos')::date) AS expired FROM restora_order_items i JOIN restora_orders o ON o.id=i.order_id LEFT JOIN restora_products p ON p.id=i.product_id AND p.restaurant_id=o.restaurant_id WHERE o.id=$1 AND o.restaurant_id=$2 AND o.closed_at IS NULL AND i.id=ANY($3::uuid[]) AND i.paid=false FOR UPDATE OF i", [data.orderId,auth.restaurantId,itemIds]);
       if (found.rowCount !== itemIds.length) throw Object.assign(new Error("Some selected items were already paid or no longer belong to this order."),{status:409});
+      const expiredItem=found.rows.find((item:any)=>item.expired===true);
+      if(expiredItem)throw Object.assign(new Error(String(expiredItem.name)+" is past its expiry date and cannot be sold. Remove it from the bill and review the stock."),{status:409});
       const subtotal = found.rows.reduce((sum: number,item: any)=>sum+Number(item.price)*Number(item.qty),0);
       const discount = Math.max(0,Math.min(subtotal,Number(data.discount)||0));
       const tip = Math.max(0,Number(data.tip)||0);
