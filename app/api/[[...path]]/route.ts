@@ -89,6 +89,11 @@ async function getHandler(request: NextRequest, path: string[]) {
     return json({ user: { id: current.rows[0].id, name: current.rows[0].name, role: current.rows[0].role } });
   }
   const auth = await requireAuth(request);
+  if (endpoint === "device-config") {
+    if (!allowed(auth,["owner","admin","manager"])) return fail("Not allowed.",403);
+    const result=await query("SELECT access_mode,allow_personal_devices,allow_shared_devices,require_pin_on_shared,nfc_enabled,idle_lock_minutes,session_timeout_minutes,device_profiles,role_preferences,updated_at FROM restora_device_policies WHERE restaurant_id=$1",[auth.restaurantId]);
+    return json({policy:result.rows[0]||{access_mode:"hybrid",allow_personal_devices:true,allow_shared_devices:true,require_pin_on_shared:true,nfc_enabled:true,idle_lock_minutes:5,session_timeout_minutes:480,device_profiles:[],role_preferences:{}}});
+  }
   if (endpoint === "snapshot") {
     await initSchema();
     return json(await snapshot(auth));
@@ -587,6 +592,22 @@ async function postHandler(request: NextRequest, path: string[]) {
     });
     await audit(auth,"shift_closed","shift",result.shift.id,{expected:result.expected,counted:data});
     return json({ok:true,shift:result.shift});
+  }
+  if (endpoint === "device-config") {
+    if (auth.role!=="owner") return fail("Only the Director can change device and staff access policies.",403);
+    const accessMode=String(data.accessMode||"hybrid");
+    if(!["dedicated","shared_pin","shared_nfc","hybrid","personal_phone"].includes(accessMode))return fail("Choose a valid device access mode.");
+    const idle=Number(data.idleLockMinutes),timeout=Number(data.sessionTimeoutMinutes);
+    if(!Number.isInteger(idle)||idle<0||idle>120||!Number.isInteger(timeout)||timeout<15||timeout>1440)return fail("Enter valid device lock and session timeout values.");
+    const profiles=Array.isArray(data.deviceProfiles)?data.deviceProfiles:[];
+    if(profiles.length>30)return fail("You can configure up to 30 device profiles.");
+    for(const profile of profiles){
+      if(!profile||typeof profile!=="object"||!String(profile.name||"").trim()||!["shared","dedicated","personal"].includes(String(profile.ownership||""))||!["waiter","kitchen","cashier","manager","admin","owner","all"].includes(String(profile.role||"all")))return fail("Each device profile needs a name, valid ownership type and staff role.");
+    }
+    const preferences=data.rolePreferences&&typeof data.rolePreferences==="object"&&!Array.isArray(data.rolePreferences)?data.rolePreferences:{};
+    const result=await query("INSERT INTO restora_device_policies (restaurant_id,access_mode,allow_personal_devices,allow_shared_devices,require_pin_on_shared,nfc_enabled,idle_lock_minutes,session_timeout_minutes,device_profiles,role_preferences,updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb,now()) ON CONFLICT (restaurant_id) DO UPDATE SET access_mode=EXCLUDED.access_mode,allow_personal_devices=EXCLUDED.allow_personal_devices,allow_shared_devices=EXCLUDED.allow_shared_devices,require_pin_on_shared=EXCLUDED.require_pin_on_shared,nfc_enabled=EXCLUDED.nfc_enabled,idle_lock_minutes=EXCLUDED.idle_lock_minutes,session_timeout_minutes=EXCLUDED.session_timeout_minutes,device_profiles=EXCLUDED.device_profiles,role_preferences=EXCLUDED.role_preferences,updated_at=now() RETURNING *",[auth.restaurantId,accessMode,data.allowPersonalDevices===true,data.allowSharedDevices!==false,data.requirePinOnShared!==false,data.nfcEnabled===true,idle,timeout,JSON.stringify(profiles),JSON.stringify(preferences)]);
+    await audit(auth,"device_policy_updated","restaurant",auth.restaurantId,{accessMode,deviceProfileCount:profiles.length,nfcEnabled:data.nfcEnabled===true});
+    return json({ok:true,policy:result.rows[0]});
   }
   if (endpoint === "settings") {
     if (!allowed(auth,["owner","admin","manager"])) return fail("Not allowed.",403);
