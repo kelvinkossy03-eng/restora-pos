@@ -7,7 +7,7 @@ import {
   LogOut, Minus, Moon, Nfc, Package, PanelLeftClose, PanelLeftOpen, Pencil, Plus, Printer, RefreshCw, Search,
   Settings, ShieldCheck, ShoppingBag, ShoppingCart, Sun, Table2, Trash2, Users, Utensils, Wallet, X, Zap
 } from "lucide-react";
-import { AuthError, NetworkError, dismissFailed, enqueue, flushQueue, getFailed, getQueue, uuid, type FailedOp, type QueuedOp } from "./offline";
+import { AuthError, NetworkError, dismissFailed, enqueue, flushQueue, getFailed, getQueue, retryFailed, uuid, type FailedOp, type QueuedOp } from "./offline";
 
 type AnyRow = Record<string, any>;
 type Tab = "pos" | "kitchen" | "cashier" | "reports" | "manage";
@@ -128,8 +128,15 @@ export default function Home(){
       const [boot,me]=await Promise.all([api("bootstrap"),api("me")]);
       setConfigured(true);setNeedsSetup(!!boot.needsSetup);setSession(me.user||null);setTab(me.user?.role==="kitchen"?"kitchen":"pos");setConnectionStatus("connected");
       if(me.user){
-        if(getQueue().length){try{await flushQueue(sendOp,loadOffline()?.snap?.restaurant?.id)}catch{}}
-        const snap=await api("snapshot");setData(snap);saveOffline({boot,me,snap})
+        let snap=await api("snapshot");
+        // Never submit queued work under the wrong restaurant after a different staff member signs in.
+        if(getQueue().some(op=>op.restaurantId===snap.restaurant?.id)){
+          try{
+            const sync=await flushQueue(sendOp,snap.restaurant?.id);
+            if(sync.synced)snap=await api("snapshot");
+          }catch{}
+        }
+        setData(snap);saveOffline({boot,me,snap})
       }
       else{setData(null);clearOffline()}
       setError("");
@@ -289,8 +296,15 @@ export default function Home(){
     if(getQueue().length&&!window.confirm("You have "+getQueue().length+" change(s) not yet uploaded. They stay saved on this device and upload after you sign in again while online. Sign out now?"))return;
     try{await api("auth/logout",{method:"POST",body:"{}"})}catch{}clearOffline();setSession(null);setData(null);setTab("pos");setCart([]);};
   const finishSignIn=async(r:AnyRow)=>{
-    if(getQueue().length){try{await flushQueue(sendOp)}catch{}}
-    const fresh=await api("snapshot");setSession(fresh.user||r.user);setData(fresh);setTab((fresh.user||r.user).role==="kitchen"?"kitchen":"pos");setConnectionStatus("connected");setNfcListening(false);setNfcMessage("");notify("Welcome back, "+(r.user?.name||"team member"));
+    let fresh=await api("snapshot");
+    // The authenticated snapshot identifies the tenant before any local queue is replayed.
+    if(getQueue().some(op=>op.restaurantId===fresh.restaurant?.id)){
+      try{
+        const sync=await flushQueue(sendOp,fresh.restaurant?.id);
+        if(sync.synced)fresh=await api("snapshot");
+      }catch{}
+    }
+    setSession(fresh.user||r.user);setData(fresh);setTab((fresh.user||r.user).role==="kitchen"?"kitchen":"pos");setConnectionStatus("connected");setNfcListening(false);setNfcMessage("");notify("Welcome back, "+(r.user?.name||"team member"));
   };
   const signIn=async()=>{
     setBusy(true);setError("");
@@ -739,7 +753,7 @@ export default function Home(){
 
       {connectionStatus==="offline"&&<div className="sync-bar offline" role="status"><CloudOff size={17}/><span>You're offline. You can keep taking orders, updating the kitchen and collecting payments — everything is saved on this device and uploads automatically when you reconnect.</span></div>}
       {connectionStatus==="connected"&&pending>0&&<div className="sync-bar" role="status"><CloudUpload size={17}/><span>{syncing?"Uploading":"Waiting to upload"} {pending} offline change{pending===1?"":"s"}…</span></div>}
-      {failedOps.length>0&&<div className="sync-bar failed" role="alert"><AlertTriangle size={17}/><div><b>{failedOps.length} offline change{failedOps.length===1?" was":"s were"} not accepted by the server</b>{failedOps.slice(0,4).map(f=><p key={f.id}>{f.label}: {f.error}{/must equal/i.test(f.error)?" Prices or tax changed while you were offline — collect this payment again from the Cashier.":""}</p>)}</div><button onClick={()=>dismissFailed()} aria-label="Dismiss"><X size={16}/></button></div>}
+      {failedOps.length>0&&<div className="sync-bar failed" role="alert"><AlertTriangle size={17}/><div><b>{failedOps.length} offline change{failedOps.length===1?" was":"s were"} not accepted by the server</b>{failedOps.slice(0,4).map(f=><p key={f.id}>{f.label}: {f.error}{/must equal/i.test(f.error)?" Prices or tax changed while you were offline — collect this payment again from the Cashier.":""}</p>)}<button className="text-btn" onClick={()=>{try{retryFailed();setPending(getQueue().length);setFailedOps(getFailed());refreshRef.current?.()}catch(e){setError(e instanceof Error?e.message:"Unable to restore failed changes.")}}}>Retry failed changes</button></div><button onClick={()=>dismissFailed()} aria-label="Dismiss"><X size={16}/></button></div>}
       {error&&<div className="alert-bar" role="alert"><span>{error}</span><button onClick={()=>setError("")} aria-label="Dismiss"><X size={16}/></button></div>}
 
       {tab==="pos"&&<section className="page">
