@@ -8,6 +8,10 @@ A green build is not proof that a POS is safe for live payments. Do not process 
 - NFC authentication now has a database-backed failed-attempt window and temporary lockout, separate from password/PIN login attempts.
 - Mutating API requests reject a supplied cross-origin Origin header that does not match the request origin.
 - Unhandled server/database errors are logged server-side and return a generic client response rather than leaking SQL or infrastructure details.
+- Offline queue writes are verified; the app now reports storage failures instead of optimistically claiming an operation was saved. Rejected operations are kept in a recovery list with a retry action, and the queue stops at a failed operation to preserve dependent-operation order.
+- Offline queue replay is scoped to the restaurant identified by the authenticated workspace snapshot, preventing a different restaurant's pending changes from being submitted under the current user's session.
+- Payment retries use a required client UUID, lock the order row, re-check the payment reference inside the transaction, and return the previously committed payment for a retry. Payment allocations, stock deductions, and the payment audit event commit together.
+- Repeated kitchen status updates and repeated order cancellations now return an already-applied result instead of being treated as a new failed operation.
 
 ## Mandatory release gates
 1. Configure production-only `DATABASE_URL` and a randomly generated `AUTH_SECRET` of at least 32 characters in Vercel. Never reuse the CI placeholder.
