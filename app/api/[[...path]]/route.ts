@@ -256,13 +256,17 @@ async function postHandler(request: NextRequest, path: string[]) {
   if (path[0] === "orders" && path[1] && path[2] === "cancel") {
     if (!allowed(auth,["owner","admin","manager","cashier"])) return fail("Not allowed.",403);
     const result=await transaction(async(client)=>{
-      const order=await client.query("SELECT id FROM restora_orders WHERE id=$1 AND restaurant_id=$2 AND closed_at IS NULL FOR UPDATE",[path[1],auth.restaurantId]);
-      if(!order.rowCount)throw Object.assign(new Error("This order is already closed or does not exist."),{status:409});
+      const order=await client.query("SELECT id,status,closed_at FROM restora_orders WHERE id=$1 AND restaurant_id=$2 FOR UPDATE",[path[1],auth.restaurantId]);
+      if(!order.rowCount)throw Object.assign(new Error("This order does not exist in this business."),{status:404});
+      if(order.rows[0].closed_at){
+        if(order.rows[0].status==="cancelled")return {cancelledItems:0,duplicate:true};
+        throw Object.assign(new Error("This order is already closed."),{status:409});
+      }
       const cancelled=await client.query("SELECT count(*)::int AS count FROM restora_order_items WHERE order_id=$1 AND paid=false",[path[1]]);
       await client.query("UPDATE restora_orders SET status='cancelled',closed_at=now(),updated_at=now() WHERE id=$1",[path[1]]);
-      return {cancelledItems:cancelled.rows[0].count};
+      return {cancelledItems:cancelled.rows[0].count,duplicate:false};
     });
-    await audit(auth,"order_cancelled","order",path[1],{cancelledItems:result.cancelledItems});
+    if(!result.duplicate)await audit(auth,"order_cancelled","order",path[1],{cancelledItems:result.cancelledItems});
     return json({ok:true,...result});
   }
   if (path[0] === "orders" && path[1] && path[2] === "items") {
@@ -531,6 +535,9 @@ async function patchHandler(request: NextRequest, path: string[]) {
     const currentItem=await query("SELECT i.id,i.status FROM restora_order_items i JOIN restora_orders o ON o.id=i.order_id WHERE i.id=$1 AND o.restaurant_id=$2 AND o.closed_at IS NULL",[path[1],auth.restaurantId]);
     if(!currentItem.rowCount)return fail("Order item not found.",404);
     const previousStatus=String(currentItem.rows[0].status);
+    // A lost response can cause an offline retry after the first update committed.
+    // Treat the already-applied state as success so it is not misfiled as failed.
+    if(previousStatus===status)return json({ok:true,item:{id:path[1],status},duplicate:true});
     if(auth.role==="kitchen"&&!(previousStatus==="pending"&&status==="cooking")&&!(previousStatus==="cooking"&&status==="ready"))return fail("Kitchen staff can only move an item from New to Cooking, then Cooking to Ready.",403);
     if(auth.role==="waiter"&&!(previousStatus==="ready"&&status==="served"))return fail("Waiters can mark an item as served only after the kitchen marks it Ready.",403);
     const r=await query("UPDATE restora_order_items SET status=$2 WHERE id=$1 RETURNING id,status",[path[1],status]);
