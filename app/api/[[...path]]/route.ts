@@ -291,47 +291,109 @@ async function postHandler(request: NextRequest, path: string[]) {
   if (endpoint === "payments") {
     if (!allowed(auth, ["owner","admin","manager","cashier"])) return fail("Not allowed.",403);
     const itemIds = Array.isArray(data.itemIds) ? data.itemIds : [];
+    const normalizedItemIds = itemIds.map((id: unknown) => clientUuid(id));
     const breakdown = { Cash:Math.max(0,Number(data.cash)||0), Transfer:Math.max(0,Number(data.transfer)||0), POS:Math.max(0,Number(data.pos)||0) };
     const tendered = breakdown.Cash + breakdown.Transfer + breakdown.POS;
-    if (!data.orderId || !itemIds.length || tendered <= 0) return fail("Choose unpaid order items and enter a payment amount.");
-    const clientPaymentId=clientUuid(data.id);
-    if(clientPaymentId){
-      const prior=await query("SELECT id,created_at,amount,discount,tip,tax_amount,service_amount,breakdown FROM restora_payments WHERE id=$1 AND restaurant_id=$2",[clientPaymentId,auth.restaurantId]);
-      if(prior.rowCount){const r=prior.rows[0];return json({ok:true,duplicate:true,payment:{id:r.id,createdAt:r.created_at,subtotal:Number(r.amount),discount:Number(r.discount),tip:Number(r.tip),tax:Number(r.tax_amount),service:Number(r.service_amount),due:Number(r.amount),breakdown:r.breakdown}},200);}
+    if (!data.orderId || !itemIds.length || normalizedItemIds.some((id: string|null) => !id) || new Set(normalizedItemIds).size !== normalizedItemIds.length || tendered <= 0) {
+      return fail("Choose unpaid order items and enter a valid payment amount.",400);
     }
+    const clientPaymentId = clientUuid(data.id);
+    if (!clientPaymentId) return fail("This payment is missing its unique reference. Reopen the payment screen and try again.",400);
+
     const result = await transaction(async (client) => {
-      const found = await client.query("SELECT i.* FROM restora_order_items i JOIN restora_orders o ON o.id=i.order_id WHERE o.id=$1 AND o.restaurant_id=$2 AND o.closed_at IS NULL AND i.id=ANY($3::uuid[]) AND i.paid=false FOR UPDATE OF i", [data.orderId,auth.restaurantId,itemIds]);
-      if (found.rowCount !== itemIds.length) throw Object.assign(new Error("Some selected items were already paid or no longer belong to this order."),{status:409});
+      // Serialize all payments for this order. The retry check must happen after
+      // acquiring this lock, otherwise simultaneous retries can both miss it.
+      const order = await client.query(
+        "SELECT id FROM restora_orders WHERE id=$1 AND restaurant_id=$2 FOR UPDATE",
+        [data.orderId,auth.restaurantId]
+      );
+      if (!order.rowCount) throw Object.assign(new Error("This order no longer exists in this business."),{status:404});
+
+      const prior = await client.query(
+        "SELECT id,order_id,created_at,amount,discount,tip,tax_amount,service_amount,breakdown FROM restora_payments WHERE id=$1 AND restaurant_id=$2",
+        [clientPaymentId,auth.restaurantId]
+      );
+      if (prior.rowCount) {
+        const row = prior.rows[0];
+        if (String(row.order_id) !== String(data.orderId)) {
+          throw Object.assign(new Error("This payment reference was already used for another order."),{status:409});
+        }
+        const amount = Number(row.amount);
+        const discount = Number(row.discount);
+        const tip = Number(row.tip);
+        const tax = Number(row.tax_amount);
+        const service = Number(row.service_amount);
+        return {
+          id:row.id,createdAt:row.created_at,subtotal:amount+discount-tip-tax-service,
+          discount,tip,tax,service,due:amount,breakdown:row.breakdown,duplicate:true
+        };
+      }
+
+      const found = await client.query(
+        "SELECT i.* FROM restora_order_items i JOIN restora_orders o ON o.id=i.order_id WHERE o.id=$1 AND o.restaurant_id=$2 AND o.closed_at IS NULL AND i.id=ANY($3::uuid[]) AND i.paid=false FOR UPDATE OF i",
+        [data.orderId,auth.restaurantId,normalizedItemIds]
+      );
+      if (found.rowCount !== normalizedItemIds.length) {
+        throw Object.assign(new Error("Some selected items were already paid or no longer belong to this order."),{status:409});
+      }
       const subtotal = found.rows.reduce((sum: number,item: any)=>sum+Number(item.price)*Number(item.qty),0);
       const discount = Math.max(0,Math.min(subtotal,Number(data.discount)||0));
       const tip = Math.max(0,Number(data.tip)||0);
-      const rates=await client.query("SELECT tax_rate,service_rate FROM restora_restaurants WHERE id=$1",[auth.restaurantId]);
-      const taxRate=Math.max(0,Number(rates.rows[0]?.tax_rate)||0);
-      const serviceRate=Math.max(0,Number(rates.rows[0]?.service_rate)||0);
-      const taxableBase=Math.max(0,subtotal-discount);
-      const tax=Math.round(taxableBase*taxRate)/100;
-      const service=Math.round(taxableBase*serviceRate)/100;
+      const rates = await client.query("SELECT tax_rate,service_rate FROM restora_restaurants WHERE id=$1",[auth.restaurantId]);
+      const taxRate = Math.max(0,Number(rates.rows[0]?.tax_rate)||0);
+      const serviceRate = Math.max(0,Number(rates.rows[0]?.service_rate)||0);
+      const taxableBase = Math.max(0,subtotal-discount);
+      const tax = Math.round(taxableBase*taxRate)/100;
+      const service = Math.round(taxableBase*serviceRate)/100;
       const due = Math.round((taxableBase+tax+service+tip)*100)/100;
-      if (Math.abs(tendered-due) > 0.009) throw Object.assign(new Error("Payment must equal the selected items' total after discount, tax, service charge and tip. Amount due: "+due),{status:400});
-      const payment = await client.query("INSERT INTO restora_payments (id,restaurant_id,order_id,amount,method,breakdown,discount,tip,tax_amount,service_amount,reference,created_by) VALUES (COALESCE($12::uuid,gen_random_uuid()),$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id,created_at", [auth.restaurantId,data.orderId,due,Object.entries(breakdown).filter((entry)=>entry[1]>0).map((entry)=>entry[0]).join("+"),JSON.stringify(breakdown),discount,tip,tax,service,String(data.reference||""),auth.id,clientPaymentId]);
-      let allocated=0;
+      if (Math.abs(tendered-due) > 0.009) {
+        throw Object.assign(new Error("Payment must equal the selected items' total after discount, tax, service charge and tip. Amount due: "+due),{status:400});
+      }
+      const payment = await client.query(
+        "INSERT INTO restora_payments (id,restaurant_id,order_id,amount,method,breakdown,discount,tip,tax_amount,service_amount,reference,created_by) VALUES ($12,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id,created_at",
+        [auth.restaurantId,data.orderId,due,Object.entries(breakdown).filter((entry)=>entry[1]>0).map((entry)=>entry[0]).join("+"),JSON.stringify(breakdown),discount,tip,tax,service,String(data.reference||""),auth.id,clientPaymentId]
+      );
+      let allocated = 0;
       for (let index=0;index<found.rows.length;index++) {
         const item=found.rows[index];
         const gross=Number(item.price)*Number(item.qty);
-        const allocation=index===found.rows.length-1?Math.round((due-allocated)*100)/100:(subtotal>0?Math.round((due*gross/subtotal)*100)/100:0);
+        const allocation=index===found.rows.length-1
+          ? Math.round((due-allocated)*100)/100
+          : (subtotal>0?Math.round((due*gross/subtotal)*100)/100:0);
         allocated+=allocation;
-        await client.query("INSERT INTO restora_payment_allocations (payment_id,order_item_id,amount) VALUES ($1,$2,$3)", [payment.rows[0].id,item.id,allocation]);
+        await client.query("INSERT INTO restora_payment_allocations (payment_id,order_item_id,amount) VALUES ($1,$2,$3)",[payment.rows[0].id,item.id,allocation]);
         await client.query("UPDATE restora_order_items SET paid=true WHERE id=$1",[item.id]);
         if (item.product_id) {
-          const stock=await client.query("UPDATE restora_products SET stock_qty=GREATEST(0,stock_qty-$1) WHERE id=$2 AND restaurant_id=$3 AND track_stock=true RETURNING id",[Number(item.qty),item.product_id,auth.restaurantId]);
-          if(stock.rowCount)await client.query("INSERT INTO restora_stock_movements (restaurant_id,product_id,user_id,movement_type,quantity,reason,reference) VALUES ($1,$2,$3,'sale',$4,'Stock deducted on sale',$5)",[auth.restaurantId,item.product_id,auth.id,-Number(item.qty),String(data.orderId)]);
+          const stock=await client.query(
+            "UPDATE restora_products SET stock_qty=GREATEST(0,stock_qty-$1) WHERE id=$2 AND restaurant_id=$3 AND track_stock=true RETURNING id",
+            [Number(item.qty),item.product_id,auth.restaurantId]
+          );
+          if (stock.rowCount) {
+            await client.query(
+              "INSERT INTO restora_stock_movements (restaurant_id,product_id,user_id,movement_type,quantity,reason,reference) VALUES ($1,$2,$3,'sale',$4,'Stock deducted on sale',$5)",
+              [auth.restaurantId,item.product_id,auth.id,-Number(item.qty),String(data.orderId)]
+            );
+          }
         }
       }
-      await client.query("UPDATE restora_orders SET closed_at=CASE WHEN NOT EXISTS (SELECT 1 FROM restora_order_items WHERE order_id=$1 AND paid=false) THEN now() ELSE closed_at END,updated_at=now() WHERE id=$1",[data.orderId]);
-      return { id:payment.rows[0].id,createdAt:payment.rows[0].created_at,subtotal,discount,tip,tax,service,due,breakdown };
+      await client.query(
+        "UPDATE restora_orders SET closed_at=CASE WHEN NOT EXISTS (SELECT 1 FROM restora_order_items WHERE order_id=$1 AND paid=false) THEN now() ELSE closed_at END,updated_at=now() WHERE id=$1",
+        [data.orderId]
+      );
+      const paymentResult = {
+        id:payment.rows[0].id,createdAt:payment.rows[0].created_at,
+        subtotal,discount,tip,tax,service,due,breakdown,duplicate:false
+      };
+      // Keep the financial audit record in the same transaction as the payment,
+      // allocation and stock deductions. A sale must not commit without its audit.
+      await client.query(
+        "INSERT INTO restora_audit_events (restaurant_id,user_id,action,entity,entity_id,details) VALUES ($1,$2,'payment_collected','payment',$3,$4)",
+        [auth.restaurantId,auth.id,paymentResult.id,JSON.stringify({orderId:data.orderId,amount:due,breakdown})]
+      );
+      return paymentResult;
     });
-    await audit(auth,"payment_collected","payment",result.id,{orderId:data.orderId,amount:result.due,breakdown});
-    return json({ok:true,payment:result},201);
+    const {duplicate=false,...paymentResult}=result;
+    return json({ok:true,duplicate,payment:paymentResult},duplicate?200:201);
   }
   if (endpoint === "menu/categories") {
     if (!allowed(auth,["owner","admin","manager"])) return fail("Not allowed.",403);
