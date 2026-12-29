@@ -5,6 +5,7 @@
 export type QueuedOp = {
   id: string;
   restaurantId: string;
+  userId?: string;
   path: string;
   method: "POST" | "PATCH" | "DELETE";
   body: string;
@@ -88,7 +89,8 @@ let flushing: Promise<{ synced: number; failed: number; blocked: "network" | "au
  */
 export function flushQueue(
   send: (op: QueuedOp) => Promise<unknown>,
-  restaurantId?: string
+  restaurantId?: string,
+  userId?: string
 ) {
   if (flushing) return flushing;
   flushing = (async () => {
@@ -96,7 +98,7 @@ export function flushQueue(
     let blocked: "network" | "auth" | null = null;
     for (;;) {
       const queue = getQueue();
-      const op = queue.find(o => !restaurantId || o.restaurantId === restaurantId);
+      const op = queue.find(o => (!restaurantId || o.restaurantId === restaurantId) && (!userId || !o.userId || o.userId === userId));
       if (!op) break;
       try {
         await send(op);
