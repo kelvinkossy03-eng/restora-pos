@@ -132,7 +132,7 @@ export default function Home(){
         // Never submit queued work under the wrong restaurant after a different staff member signs in.
         if(getQueue().some(op=>op.restaurantId===snap.restaurant?.id)){
           try{
-            const sync=await flushQueue(sendOp,snap.restaurant?.id);
+            const sync=await flushQueue(sendOp,snap.restaurant?.id,snap.user?.id);
             if(sync.synced)snap=await api("snapshot");
           }catch{}
         }
@@ -158,7 +158,7 @@ export default function Home(){
     try{
       if(getQueue().length){
         setSyncing(true);
-        const r=await flushQueue(sendOp,restaurantIdRef.current);
+        const r=await flushQueue(sendOp,restaurantIdRef.current,session?.id);
         setSyncing(false);
         if(r.synced)setNotice(r.synced===1?"1 offline change synced.":r.synced+" offline changes synced.");
         if(r.blocked==="network")throw new NetworkError();
@@ -283,7 +283,7 @@ export default function Home(){
       try{return {result:await api(op.path,{method:op.method,body:op.body}),queued:false}}
       catch(e){if(!(e instanceof NetworkError))throw e}
     }
-    enqueue({...op,restaurantId:data?.restaurant?.id||restaurantIdRef.current||""});
+    enqueue({...op,restaurantId:data?.restaurant?.id||restaurantIdRef.current||"",userId:session?.id||sessionRef.current?.id||""});
     const result=optimistic();
     if(navigator.onLine!==false)window.setTimeout(()=>refreshRef.current?.(),400);
     return {result,queued:true};
@@ -300,7 +300,7 @@ export default function Home(){
     // The authenticated snapshot identifies the tenant before any local queue is replayed.
     if(getQueue().some(op=>op.restaurantId===fresh.restaurant?.id)){
       try{
-        const sync=await flushQueue(sendOp,fresh.restaurant?.id);
+        const sync=await flushQueue(sendOp,fresh.restaurant?.id,fresh.user?.id);
         if(sync.synced)fresh=await api("snapshot");
       }catch{}
     }
