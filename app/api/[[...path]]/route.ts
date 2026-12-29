@@ -11,6 +11,20 @@ const json = (data: unknown, status = 200, headers?: HeadersInit) =>
 const body = async (request: Request) => request.json().catch(() => ({}));
 const fail = (message: string, status = 400) => json({ error: message }, status);
 const allowed = (auth: Auth, roles: string[]) => roles.includes(auth.role);
+const sameOrigin = (request: NextRequest) => {
+  const origin = request.headers.get("origin");
+  if (!origin) return true;
+  try { return new URL(origin).origin === request.nextUrl.origin; } catch { return false; }
+};
+const safeError = (error: unknown, fallback = "The server could not complete this request.") => {
+  const e = error as Error & { status?: number; code?: string };
+  const status = e.status || (e.code === "23505" ? 409 : 500);
+  if (status >= 500) {
+    console.error("Restora API request failed.", error);
+    return json({ error: "Something went wrong. Please retry. If the problem continues, contact your Director." }, status);
+  }
+  return json({ error: e.message || fallback }, status);
+};
 const audit = async (auth: Auth, action: string, entity: string, entityId = "", details: unknown = {}) => {
   try {
     await query("INSERT INTO restora_audit_events (restaurant_id,user_id,action,entity,entity_id,details) VALUES ($1,$2,$3,$4,$5,$6)", [auth.restaurantId, auth.id, action, entity, entityId, JSON.stringify(details)]);
@@ -97,11 +111,17 @@ async function postHandler(request: NextRequest, path: string[]) {
     const token=String(data.token||"").trim();
     if(!/^[A-Za-z0-9_-]{40,100}$/.test(token))return fail("This NFC card is not a valid Restora staff card.",401);
     const tokenHash=createHash("sha256").update(token).digest("hex");
+    const attemptKey="nfc:"+tokenHash;
+    const attempts=await query("SELECT locked_until FROM restora_login_attempts WHERE username=$1",[attemptKey]);
+    if(attempts.rows[0]?.locked_until&&new Date(attempts.rows[0].locked_until).getTime()>Date.now())return fail("Too many card sign-in attempts. Wait 15 minutes before trying again.",429);
     const card=await query("SELECT n.id AS card_id,u.id,u.restaurant_id,u.name,u.role,u.username FROM restora_nfc_cards n JOIN restora_users u ON u.id=n.user_id AND u.restaurant_id=n.restaurant_id WHERE n.token_hash=$1 AND n.active=true AND u.active=true LIMIT 1",[tokenHash]);
-    if(!card.rowCount)return fail("This staff card is not active. Ask your Director to issue or reactivate a card.",401);
+    if(!card.rowCount) {
+      await query("INSERT INTO restora_login_attempts (username,attempts,window_started_at,locked_until) VALUES ($1,1,now(),NULL) ON CONFLICT(username) DO UPDATE SET attempts=CASE WHEN restora_login_attempts.window_started_at<now()-interval '15 minutes' THEN 1 ELSE restora_login_attempts.attempts+1 END,window_started_at=CASE WHEN restora_login_attempts.window_started_at<now()-interval '15 minutes' THEN now() ELSE restora_login_attempts.window_started_at END,locked_until=CASE WHEN (CASE WHEN restora_login_attempts.window_started_at<now()-interval '15 minutes' THEN 1 ELSE restora_login_attempts.attempts+1 END)>=5 THEN now()+interval '15 minutes' ELSE restora_login_attempts.locked_until END",[attemptKey]);
+      return fail("This staff card is not active. Ask your Director to issue or reactivate a card.",401);
+    }
     await query("UPDATE restora_nfc_cards SET last_used_at=now() WHERE id=$1",[card.rows[0].card_id]);
     const user=card.rows[0];
-    await query("DELETE FROM restora_login_attempts WHERE username=$1",[user.username]);
+    await query("DELETE FROM restora_login_attempts WHERE username=$1",[attemptKey]);
     const sessionUser={id:user.id,restaurant_id:user.restaurant_id,name:user.name,role:user.role};
     const signed=await issueSession(sessionUser);
     await audit({id:user.id,restaurantId:user.restaurant_id,name:user.name,role:user.role},"nfc_login","nfc_card",user.card_id,{});
@@ -119,9 +139,13 @@ async function postHandler(request: NextRequest, path: string[]) {
     const businessType = allowedTypes.includes(String(data.businessType)) ? String(data.businessType) : "other";
     const hasTables = businessType === "restaurant" && data.hasTables === true;
     const currency=["NGN","USD","GBP","EUR"].includes(String(data.currency))?String(data.currency):"NGN";
-    const duplicate = await query("SELECT id FROM restora_users WHERE lower(username)=lower($1) OR lower(email)=lower($2) LIMIT 1", [username,email]);
-    if (duplicate.rowCount) return fail("That username or email is already registered. Choose another.", 409);
     const result = await transaction(async (client) => {
+      // Serialize first-install setup and permanently close public registration after the first owner exists.
+      await client.query("SELECT pg_advisory_xact_lock(726194031)");
+      const installed = await client.query("SELECT id FROM restora_restaurants LIMIT 1");
+      if (installed.rowCount) throw Object.assign(new Error("Initial setup has already been completed. Ask the existing Director to invite staff."), { status: 409 });
+      const duplicate = await client.query("SELECT id FROM restora_users WHERE lower(username)=lower($1) OR lower(email)=lower($2) LIMIT 1", [username,email]);
+      if (duplicate.rowCount) throw Object.assign(new Error("That username or email is already registered. Choose another."), { status: 409 });
       const r = await client.query("INSERT INTO restora_restaurants (name,phone,address,currency,business_type,has_tables) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id", [restaurantName, String(data.phone || ""), String(data.address || ""), currency, businessType, hasTables]);
       const rid = r.rows[0].id;
       const u = await client.query("INSERT INTO restora_users (restaurant_id,name,email,username,role,password_hash) VALUES ($1,$2,$3,$4,'owner',$5) RETURNING id,restaurant_id,name,role", [rid, ownerName, email, username, await hashSecret(password)]);
@@ -592,14 +616,17 @@ export async function GET(request: NextRequest, context: { params: Promise<{ pat
   catch (error) { const e=error as Error & {status?:number}; return json({error:e.message||"Server error",needsDatabase:(e.message||"").includes("DATABASE_URL")},e.status||503); }
 }
 export async function POST(request: NextRequest, context: { params: Promise<{ path?: string[] }> }) {
+  if (!sameOrigin(request)) return fail("Cross-origin request rejected.", 403);
   try { await initSchema(); return await postHandler(request,(await context.params).path||[]); }
-  catch (error) { const e=error as Error & {status?:number;code?:string}; const duplicate=e.code==="23505"; return json({error:duplicate?"A record with those details already exists.":e.message||"Server error",needsDatabase:(e.message||"").includes("DATABASE_URL")},e.status||(duplicate?409:500)); }
+  catch (error) { return safeError(error); }
 }
 export async function PATCH(request: NextRequest, context: { params: Promise<{ path?: string[] }> }) {
+  if (!sameOrigin(request)) return fail("Cross-origin request rejected.", 403);
   try { await initSchema(); return await patchHandler(request,(await context.params).path||[]); }
-  catch (error) { const e=error as Error & {status?:number;code?:string}; const duplicate=e.code==="23505"; return json({error:duplicate?"A record with those details already exists.":e.message||"Server error"},e.status||(duplicate?409:500)); }
+  catch (error) { return safeError(error); }
 }
 export async function DELETE(request: NextRequest, context: { params: Promise<{ path?: string[] }> }) {
+  if (!sameOrigin(request)) return fail("Cross-origin request rejected.", 403);
   try { await initSchema(); return await deleteHandler(request,(await context.params).path||[]); }
-  catch (error) { const e=error as Error & {status?:number}; return json({error:e.message||"Server error"},e.status||500); }
+  catch (error) { return safeError(error); }
 }
