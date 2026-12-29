@@ -1,0 +1,36 @@
+name: Production checks
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, production-readiness-hardening]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: TypeScript validation
+        run: npm run typecheck
+      - name: Production build
+        run: npm run build
+        env:
+          AUTH_SECRET: ci-only-not-a-production-secret-please-replace
+          DATABASE_URL: postgres://ci:ci@127.0.0.1:5432/ci
