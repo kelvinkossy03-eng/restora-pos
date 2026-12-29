@@ -613,7 +613,7 @@ async function deleteHandler(request: NextRequest,path:string[]) {
 
 export async function GET(request: NextRequest, context: { params: Promise<{ path?: string[] }> }) {
   try { await initSchema(); return await getHandler(request,(await context.params).path||[]); }
-  catch (error) { const e=error as Error & {status?:number}; return json({error:e.message||"Server error",needsDatabase:(e.message||"").includes("DATABASE_URL")},e.status||503); }
+  catch (error) { return safeError(error, "The service is temporarily unavailable."); }
 }
 export async function POST(request: NextRequest, context: { params: Promise<{ path?: string[] }> }) {
   if (!sameOrigin(request)) return fail("Cross-origin request rejected.", 403);
